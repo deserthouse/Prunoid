@@ -1,0 +1,64 @@
+package io.github.deserthouse.prunoid.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import io.github.deserthouse.prunoid.R
+import io.github.deserthouse.prunoid.core.engine.BulkPlanExecutor
+import io.github.deserthouse.prunoid.core.engine.EngineErrorKind
+import io.github.deserthouse.prunoid.ui.operations.Operation
+import io.github.deserthouse.prunoid.ui.operations.OpReason
+import io.github.deserthouse.prunoid.ui.operations.OperationOutcome
+
+/** 批甲 A3/A4：操作结果的展示文案——标题行与失败原因的本地化都收在这里，结果卡（详情/管理页）
+ *  与明细底表共用。协议层（[io.github.deserthouse.prunoid.ui.operations.OperationItem].detail、
+ *  [BulkPlanExecutor]）只放稳定的代码串：日志、发版门禁与单测都按代码串断言，不随界面语言变。 */
+
+/** 结局标签：成功／部分完成／失败／未核实 */
+@Composable
+fun operationLabel(op: Operation): String = stringResource(
+    when (op.outcome) {
+        OperationOutcome.SUCCESS -> R.string.result_success
+        OperationOutcome.PARTIAL -> R.string.result_partial
+        OperationOutcome.FAILED -> R.string.result_failed
+        OperationOutcome.UNVERIFIED -> R.string.result_unverified
+    }
+)
+
+/** 标题行"结局标签 · 计数"。带组件级计数时（批量写入，条目按应用计）报"已写入 N 个组件 · M 个失败"，
+ *  与第二行总述同一口径；其余操作条目本身就是组件，照旧报条目数。 */
+@Composable
+fun operationTitle(op: Operation): String {
+    val counts = if (op.compWritten > 0)
+        stringResource(R.string.result_comp_counts, op.compWritten, op.compFailed)
+    else
+        stringResource(R.string.result_counts, op.okCount, op.failCount)
+    return operationLabel(op) + " · " + counts
+}
+
+private val PARTIAL_DETAIL = Regex("""partial (\d+)/(\d+)""")
+
+/** 失败原因的本地化：只翻译首行里本工具自己的原因码；批量条目在首行之后逐行列出失败组件名，原样保留。
+ *  认不出的原因（系统/引擎返回的原始串）也原样返回，供排障。 */
+@Composable
+fun operationDetailText(detail: String): String {
+    val nl = detail.indexOf('\n')
+    val head = if (nl < 0) detail else detail.substring(0, nl)
+    val partial = PARTIAL_DETAIL.matchEntire(head)
+    val text = when {
+        head == BulkPlanExecutor.ROLLED_BACK -> stringResource(R.string.reason_rolled_back)
+        head == BulkPlanExecutor.ROLLBACK_INCOMPLETE -> stringResource(R.string.reason_rollback_incomplete)
+        head == OpReason.PM_RESTORE_FAILED || head == OpReason.PM_DISABLE_FAILED ->
+            stringResource(EngineErrorKind.PM_COMMAND.res)
+        head == OpReason.IFW_WRITE_FAILED -> stringResource(EngineErrorKind.IFW_WRITE.res)
+        head == OpReason.IFW_REMOVE_FAILED -> stringResource(EngineErrorKind.IFW_REMOVE.res)
+        head == OpReason.PROTECTED -> stringResource(EngineErrorKind.SYSTEM_BLOCKED.res)
+        partial != null ->
+            stringResource(
+                R.string.reason_partial,
+                partial.groupValues[1].toIntOrNull() ?: 0,
+                partial.groupValues[2].toIntOrNull() ?: 0,
+            )
+        else -> return detail
+    }
+    return text + if (nl < 0) "" else detail.substring(nl)
+}

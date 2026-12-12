@@ -467,11 +467,7 @@ fun AppListScreen(
                                 }
                             },
                             leadingContent = {
-                                coil.compose.AsyncImage(
-                                    model = icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(44.dp)
-                                )
+                                AppIconImage(icon, Modifier.size(44.dp))
                             },
                             trailingContent = {
                                 if (app.matchedSdks.isNotEmpty()) {
@@ -515,7 +511,16 @@ fun AppListScreen(
                                 }
                             },
                             modifier = Modifier
-                                .animateItem()
+                                // 批甲 A14：输入期间关掉逐项的淡入/淡出/位移动画。animateItem 适合排序与同一集合
+                                // 内的位置变化；用作"按查询过滤"时，旧结果要多淡一拍才走（2026-12-11 录屏约 0.3 秒），
+                                // 新命中已经出现、旧项还在下面留影。查询清空后恢复默认动画，列表回填仍有过渡。
+                                .then(
+                                    if (query.isNotBlank()) Modifier.animateItem(
+                                        fadeInSpec = null,
+                                        fadeOutSpec = null,
+                                        placementSpec = null
+                                    ) else Modifier.animateItem()
+                                )
                                 .clickable { onOpen(app) }
                         )
                     }

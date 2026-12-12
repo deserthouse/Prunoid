@@ -202,16 +202,16 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                             //  原 Column 内重复声明遮蔽外层=底表永不触发的真重复，已删）
                             var resultOpen by remember { mutableStateOf(false) }
                             var showResultSheet by remember { mutableStateOf(false) }
-                            val (label, color, icon) = when (op.outcome) {
-                                OperationOutcome.SUCCESS -> Triple(
-                                    stringResource(R.string.result_success), MaterialTheme.colorScheme.primary, Icons.Outlined.CheckCircle)
-                                OperationOutcome.PARTIAL -> Triple(
+                            val (color, icon) = when (op.outcome) {
+                                OperationOutcome.SUCCESS ->
+                                    MaterialTheme.colorScheme.primary to Icons.Outlined.CheckCircle
+                                OperationOutcome.PARTIAL ->
                                     // 批I2（F6）：结果状态色独立——PARTIAL 改 secondary，不再复用 tertiary 数据强调色
-                                    stringResource(R.string.result_partial), MaterialTheme.colorScheme.secondary, Icons.Outlined.WarningAmber)
-                                OperationOutcome.FAILED -> Triple(
-                                    stringResource(R.string.result_failed), MaterialTheme.colorScheme.error, Icons.Outlined.ErrorOutline)
-                                OperationOutcome.UNVERIFIED -> Triple(
-                                    stringResource(R.string.result_unverified), MaterialTheme.colorScheme.onSurfaceVariant, Icons.Outlined.HelpOutline)
+                                    MaterialTheme.colorScheme.secondary to Icons.Outlined.WarningAmber
+                                OperationOutcome.FAILED ->
+                                    MaterialTheme.colorScheme.error to Icons.Outlined.ErrorOutline
+                                OperationOutcome.UNVERIFIED ->
+                                    MaterialTheme.colorScheme.onSurfaceVariant to Icons.Outlined.HelpOutline
                             }
                             Surface(
                                 color = if (op.outcome == OperationOutcome.FAILED) MaterialTheme.colorScheme.errorContainer
@@ -240,7 +240,8 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                                         Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = color)
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            "$label · " + stringResource(R.string.result_counts, op.okCount, op.failCount),
+                                            // 批甲 A3：标题行文案统一出自 OperationText.kt（与明细底表同源）
+                                            operationTitle(op),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = color,
                                             modifier = Modifier.weight(1f)
@@ -836,11 +837,7 @@ private fun DetailHeaderCard(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             val icon = st.icons[app.packageName]
-                            coil.compose.AsyncImage(
-                                model = icon,
-                                contentDescription = null,
-                                modifier = Modifier.size(40.dp)
-                            )
+                            AppIconImage(icon, Modifier.size(40.dp))
                             Column {
                                 Text(
                                     app.packageName,

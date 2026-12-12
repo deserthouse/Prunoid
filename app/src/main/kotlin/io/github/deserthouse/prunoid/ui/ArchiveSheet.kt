@@ -30,6 +30,7 @@ import androidx.core.net.toUri
 import io.github.deserthouse.prunoid.R
 import io.github.deserthouse.prunoid.core.engine.AppliedRulesStore
 import io.github.deserthouse.prunoid.core.rules.Safety
+import io.github.deserthouse.prunoid.core.rules.descriptionLead
 import io.github.deserthouse.prunoid.core.scanner.ScannedApp
 import io.github.deserthouse.prunoid.core.scanner.SdkHit
 import io.github.deserthouse.prunoid.ui.SearchField
@@ -125,13 +126,22 @@ fun SdkArchiveSheet(
             }
             Spacer(Modifier.height(10.dp))
             // ── 用途与影响（批N3/F11）：描述+安全依据+副作用优先于来源/维护信息 ──
+            // 批甲 A7：阅读顺序=用途一句话 → 禁用影响 → 完整说明。长描述（如 Jetpack App Startup 四句
+            // 167 字）不再把"副作用／可安全禁用"压到卡片末尾；描述只有一句时与改版前一样
             ArchiveFieldCard(stringResource(R.string.sheet_usage_title)) {
                 Column {
-                    Text(
-                        info?.description?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.unknown),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    val fullDesc = info?.description?.takeIf { it.isNotBlank() }
+                    val lead = remember(fullDesc) { fullDesc?.let { descriptionLead(it) } }
+                    if (lead.isNullOrBlank()) {
+                        Text(stringResource(R.string.unknown), style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text(
+                            lead,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(
                         stringResource(R.string.sheet_sideeffect) + ": " +
@@ -145,6 +155,15 @@ fun SdkArchiveSheet(
                             if (info?.safeToBlock == true) stringResource(R.string.yes) else stringResource(R.string.no_caution),
                         style = MaterialTheme.typography.bodySmall
                     )
+                    if (fullDesc != null && lead != null && lead != fullDesc.trim()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.sheet_full_desc),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(fullDesc, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))

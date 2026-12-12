@@ -31,7 +31,21 @@ data class Operation(
     val retryRuleIds: Set<String> = emptySet(),
     /** 批Q1（B01）：产出本结果的冻结计划身份（RuleActionPlan.planId）——结果与确认对账。 */
     val planId: String = "",
+    /** 批甲 A3：组件级计数。批量写入的条目按应用计——单应用 46/51 个组件写入成功时，成功条目是 0 个。
+     *  compWritten>0 表示设备上有真实写入：结局不再判"失败"，标题报"已写入 N 个组件 · M 个失败"。 */
+    val compWritten: Int = 0,
+    val compFailed: Int = 0,
 )
+
+/** 批甲 A4：结果明细的固定原因码。引擎层与 ViewModel 写结果时没有界面文案（协议层只放稳定代码串），
+ *  展示层统一翻译（[io.github.deserthouse.prunoid.ui.operationDetailText]）。 */
+object OpReason {
+    const val PM_RESTORE_FAILED = "pm restore failed"
+    const val PM_DISABLE_FAILED = "pm disable failed"
+    const val IFW_WRITE_FAILED = "ifw write failed"
+    const val IFW_REMOVE_FAILED = "ifw remove failed"
+    const val PROTECTED = "protected"
+}
 
 /**
  * 操作结果中心（AppViewModel 成员，生命周期=VM）。写路径完成后 record 一条；
@@ -50,13 +64,17 @@ class OperationCenter {
         message: String,
         retryRuleIds: Set<String> = emptySet(),
         planId: String = "",
+        compWritten: Int = 0,
+        compFailed: Int = 0,
     ): Operation {
         val ok = items.count { it.ok }
         val fail = items.size - ok
         val outcome = when {
             items.isEmpty() -> OperationOutcome.UNVERIFIED
             fail == 0 -> OperationOutcome.SUCCESS
-            ok == 0 -> OperationOutcome.FAILED
+            // 批甲 A3：有组件真实写入就不判"失败"——批量条目按应用计，单应用 46/51 写入成功时成功条目为 0，
+            // 原判定给 FAILED（标题"失败 · 0 项成功 · 1 项失败"），与同一结果的总述"部分写入 46 个组件"矛盾
+            ok == 0 && compWritten == 0 -> OperationOutcome.FAILED
             else -> OperationOutcome.PARTIAL
         }
         val op = Operation(
@@ -71,6 +89,8 @@ class OperationCenter {
             at = System.currentTimeMillis(),
             retryRuleIds = retryRuleIds,
             planId = planId,
+            compWritten = compWritten,
+            compFailed = compFailed,
         )
         _operations.update { current ->
             (current + op).takeLast(MAX_KEPT)

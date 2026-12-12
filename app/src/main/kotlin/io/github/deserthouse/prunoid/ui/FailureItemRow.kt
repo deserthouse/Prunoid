@@ -29,8 +29,10 @@ import io.github.deserthouse.prunoid.ui.operations.OperationItem
  *  默认 1 行（详情页/管理页结果卡保持紧凑）。多行时图标顶对齐。 */
 @Composable
 fun FailureItemRow(item: OperationItem, modifier: Modifier = Modifier, detailMaxLines: Int = 1) {
+    // 批甲 A4：原因码在这里翻译（读屏描述与可见文本同源）
+    val shown = operationDetailText(item.detail)
     val desc = item.target +
-        (item.detail.takeIf { it.isNotBlank() }?.let { d -> " — $d" } ?: "") +
+        (shown.takeIf { it.isNotBlank() }?.let { d -> " — $d" } ?: "") +
         "，" + stringResource(R.string.result_item_failed)
     Row(
         modifier.semantics { contentDescription = desc },
@@ -52,9 +54,9 @@ fun FailureItemRow(item: OperationItem, modifier: Modifier = Modifier, detailMax
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (item.detail.isNotBlank()) {
+            if (shown.isNotBlank()) {
                 Text(
-                    item.detail,
+                    shown,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = detailMaxLines,

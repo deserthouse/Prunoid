@@ -11,7 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,12 +24,54 @@ import androidx.compose.ui.res.stringResource
 
 private data class StatsRow(val rule: SdkRule, val hitApps: Int, val hitComponents: Int)
 
-private fun categoryColor(c: String, dark: Boolean): Color = chartColor(c, dark)
+// 批甲 A5 附带：总量卡标签在窄列里放不下时，括号限定语整体换到第二行（"命中次数／（跨应用）"），
+// 不再出现"命中次数（跨应／用）"这样的孤字。不用零宽连接符控制折行——那会把不可见字符带进
+// 无障碍文本树（2026-12-12 实测：英文标签里每个字母之间都多出连接符）；改成量宽后拆成两个 Text。
+private val QUALIFIER_START = Regex("\\s*[（(]")
+
+/** 把标签拆成"主体 / 限定语（从左括号起）"；没有括号或括号前没有内容时只有一段。 */
+internal fun splitQualifier(label: String): List<String> {
+    val m = QUALIFIER_START.find(label) ?: return listOf(label)
+    val head = label.substring(0, m.range.first).trim()
+    return if (head.isEmpty()) listOf(label) else listOf(head, label.substring(m.range.last))
+}
+
+@Composable
+private fun MetricLabel(label: String) {
+    val style = MaterialTheme.typography.labelSmall
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
+        fun fits(s: String) = measurer.measure(
+            androidx.compose.ui.text.AnnotatedString(s), style, softWrap = false
+        ).size.width <= constraints.maxWidth
+        val lines = remember(label, maxWidth) {
+            val parts = splitQualifier(label)
+            when {
+                fits(label) -> listOf(label)
+                // 限定语自己一行放得下就拆出来；主体放不下的（360dp 的英文长标签）自己折成两行，
+                // 不像自然折行那样把第三行"(ledger)"挤掉
+                parts.size == 2 && fits(parts[1]) -> parts
+                else -> listOf(label)
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            for ((i, line) in lines.withIndex()) {
+                Text(
+                    line,
+                    style = style,
+                    color = color,
+                    maxLines = if (lines.size == 1 || i == 0) 2 else 1,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun StatsScreen(vm: AppViewModel, modifier: Modifier = Modifier, onOpenSdk: (String) -> Unit = {}) {
     val st by vm.state.collectAsState()
-    val dark = isDark()
 
     val ruleById = remember(st.sources) { vm.allRules().associateBy { it.id } }
     // 聚合：每规则命中应用数/组件数
@@ -72,7 +113,7 @@ fun StatsScreen(vm: AppViewModel, modifier: Modifier = Modifier, onOpenSdk: (Str
     }
 
     // 批V4（ME-01/VV-02）：统计页补 TopAppBar——标题常驻（原滚动列内 Text 滚出视口后
-    // 页面失去上下文）；副标题给三量摘要，与其他根 tab 骨架同构
+    // 页面失去上下文）；副标题只报扫描应用数（批甲 A5：命中次数只在指标卡与分类图分母出现）
     androidx.compose.material3.Scaffold(
         topBar = {
             androidx.compose.material3.TopAppBar(
@@ -80,7 +121,7 @@ fun StatsScreen(vm: AppViewModel, modifier: Modifier = Modifier, onOpenSdk: (Str
                     Column {
                         Text(stringResource(R.string.stats_title), style = MaterialTheme.typography.titleLarge)
                         Text(
-                            stringResource(R.string.stats_summary_line, totalIdentified, st.apps.size),
+                            stringResource(R.string.stats_summary_line, st.apps.size),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -140,26 +181,17 @@ fun StatsScreen(vm: AppViewModel, modifier: Modifier = Modifier, onOpenSdk: (Str
                             verticalArrangement = androidx.compose.foundation.layout.Arrangement.Top
                         ) {
                             Text(value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
+                            MetricLabel(label)
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.stats_apps, st.apps.size),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // 批甲 A5：脚注"扫描应用（含系统）"并入顶栏副标题——同一屏 272 只出现一次
             }
         }
         // 分类分布（批S2/V08）：条形行替代环图+图例——148dp 环图+独立图例的纵向成本
         // 减半，每类"计数·占比+比例条"直接可读；不靠颜色单独承载数值。
+        // 批甲 A13：条形统一用 primary 一种强调色、去掉与名称重复的彩点——每行已有名称，
+        // 十色只在争夺注意力；同一组单向比例不需要区分色相。
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.stats_cat_title), style = MaterialTheme.typography.titleSmall)
@@ -178,8 +210,6 @@ fun StatsScreen(vm: AppViewModel, modifier: Modifier = Modifier, onOpenSdk: (Str
                 visibleCats.forEach { (cat, n) ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(9.dp).background(categoryColor(cat, dark), RoundedCornerShape(50)))
-                            Spacer(Modifier.width(6.dp))
                             Text(categoryLabel(cat), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                             Text(
                                 "$n · ${catPct[cat] ?: 0}%",
@@ -189,18 +219,22 @@ fun StatsScreen(vm: AppViewModel, modifier: Modifier = Modifier, onOpenSdk: (Str
                             )
                         }
                         Spacer(Modifier.height(3.dp))
-                        // 批V5（VV-03）：满宽底轨提供 100% 参照（surfaceVariant 高 6dp 同圆角）
+                        // 满宽底轨提供 100% 参照（批V5 为 VV-03 加的）。批甲 A13 改用 outline：原 surfaceVariant
+                        // 对卡片默认容器只差两个色调，两套浅色主题里几乎同色（2026-12-11 实拍 1.00:1，等于没有底轨）；
+                        // outline 是 M3 为分隔线/描边设计的角色色，发版前用 tests/contrast_gate.py 在三套主题取样核对 ≥3:1。
+                        // 非零值的最小条宽 3dp——占比再小也看得见"有值"，数值由右侧文本承载。
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
                         ) {
                             Box(
                                 Modifier
                                     .fillMaxWidth(n.toFloat() / catTotal.coerceAtLeast(1))
+                                    .widthIn(min = 3.dp)
                                     .height(6.dp)
-                                    .background(categoryColor(cat, dark), RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50))
                             )
                         }
                     }

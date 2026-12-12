@@ -44,6 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import android.graphics.drawable.Drawable
+import androidx.compose.foundation.Image
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.painter.Painter
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -111,6 +118,35 @@ private val MONOGRAM_COLORS = listOf(
     Color(0xFFCFD8DC) to Color(0xFF37474F)
 )
 
+/** 批甲 A1 附带：内存里现成的应用图标同步绘制。
+ *  图标在扫描完成后由 ViewModel 预载进状态，原来却经 Coil 的 AsyncImage 显示——数据已在内存，
+ *  请求仍要走 Coil 的异步管线：切回应用页的头 1–2 帧行首是空白。以前被 300 ms 的交叉渐变盖住，
+ *  根页改成瞬切后露了出来（2026-12-12 录屏第 104–105 帧）。直接用 Painter 画 Drawable，首帧即有。
+ *  同一 Drawable 每次绘制前重设 bounds（同一帧里列表行 44dp 与详情头 40dp 并存也各画各的）。 */
+private class DrawablePainter(private val drawable: Drawable?) : Painter() {
+    override val intrinsicSize: Size
+        get() = drawable?.let {
+            val w = it.intrinsicWidth.takeIf { n -> n > 0 } ?: -1
+            val h = it.intrinsicHeight.takeIf { n -> n > 0 } ?: -1
+            if (w < 0 || h < 0) Size.Unspecified else Size(w.toFloat(), h.toFloat())
+        } ?: Size.Unspecified
+
+    override fun DrawScope.onDraw() {
+        val d = drawable ?: return
+        with(d) {
+            setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
+            draw(drawContext.canvas.nativeCanvas)
+        }
+    }
+}
+
+/** 应用图标（[drawable] 为空时留空白位，占位尺寸由 [modifier] 决定） */
+@Composable
+fun AppIconImage(drawable: Drawable?, modifier: Modifier = Modifier) {
+    val painter = remember(drawable) { DrawablePainter(drawable) }
+    Image(painter = painter, contentDescription = null, modifier = modifier)
+}
+
 /** 规则 id → LibChecker-Rules-Bundle 矢量图标名（Apache-2.0，assets/icons/lib_icons.json，构建期生成，覆盖主流 SDK） */
 @Volatile private var libIconsCache: Map<String, String>? = null
 
@@ -121,6 +157,19 @@ private fun loadLibIcons(ctx: android.content.Context): Map<String, String> {
         kotlinx.serialization.json.Json.decodeFromString<Map<String, String>>(json)
     }.getOrDefault(emptyMap())
     libIconsCache = m
+    return m
+}
+
+/** 单色矢量名单（assets/icons/lib_icons_mono.json，构建期生成）：根节点自带主题 tint 的图标，SdkMonogram 给它们显式前景色 */
+@Volatile private var libMonoIconsCache: Set<String>? = null
+
+private fun loadMonoIcons(ctx: android.content.Context): Set<String> {
+    libMonoIconsCache?.let { return it }
+    val m = runCatching {
+        val json = ctx.assets.open("icons/lib_icons_mono.json").bufferedReader().use { it.readText() }
+        kotlinx.serialization.json.Json.decodeFromString<Set<String>>(json)
+    }.getOrDefault(emptySet())   // 读不到名单 = 全部按原色渲染（此前的行为）
+    libMonoIconsCache = m
     return m
 }
 
@@ -148,6 +197,8 @@ fun SdkMonogram(
             }.getOrNull()
         }
     }
+    // 批甲 A12：单色矢量显式配深色前景——它们的颜色本来随窗口主题走，在深色详情与亮暗两套档案面板里都融进托底
+    val isMonoIcon = remember(iconName) { iconName != null && iconName in loadMonoIcons(ctx) }
     val hasBrand = !iconUrl.isNullOrBlank() || iconRes != null
     // 品牌矢量分支对齐上游 LibChecker：中性浅底 + 原色渲染（tint 会把多色路径染成单色）
     val brandBg = if (dark) BrandTileDark else MaterialTheme.colorScheme.surfaceVariant
@@ -169,7 +220,7 @@ fun SdkMonogram(
                 painterResource(iconRes),
                 contentDescription = null,
                 modifier = Modifier.size(iconSize),
-                tint = Color.Unspecified
+                tint = if (isMonoIcon) BrandInk else Color.Unspecified
             )
             else -> Text(
                 name.firstOrNull()?.uppercase() ?: "?",

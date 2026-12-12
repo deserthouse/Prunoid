@@ -9,6 +9,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +49,10 @@ fun SdkManageScreen(
     }
     // 批M3（F02）：批量动作消费不可变执行计划——按钮/确认/执行同源（原确认用扫描命中数，
     // 与 disableSdkEverywhere 内部过滤不同源；provider-only 走到确认后才报零目标）
-    var bulkAllScope by remember { mutableStateOf(true) }
+    // 批甲：范围随页面重建保留（旋转、切换语言或深色都会重建）。此前是 remember——选了"当前筛选"后
+    // 一旋转就悄悄回到"全部命中"，按钮变成对全部命中应用操作（2026-12-12 基线机实证）。
+    // 离开管理页再进来仍回到默认的"全部命中"（与查询词不同，查询由根路由持有、往返保留）
+    var bulkAllScope by rememberSaveable(ruleId) { mutableStateOf(true) }
     val plan = remember(ruleId, st.apps, st.engine, appQuery, bulkAllScope, vm.rulesGeneration) {
         val src = if (bulkAllScope) userApps else filteredApps
         io.github.deserthouse.prunoid.core.engine.RuleActionPlanner

@@ -9,11 +9,9 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.deserthouse.prunoid.R
 import io.github.deserthouse.prunoid.ui.operations.Operation
 import io.github.deserthouse.prunoid.ui.operations.OperationOutcome
 
@@ -29,14 +27,15 @@ fun OpResultSheet(op: Operation, onDismiss: () -> Unit) {
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
-            val (label, color) = when (op.outcome) {
-                OperationOutcome.SUCCESS -> stringResource(R.string.result_success) to MaterialTheme.colorScheme.primary
-                OperationOutcome.PARTIAL -> stringResource(R.string.result_partial) to MaterialTheme.colorScheme.secondary
-                OperationOutcome.FAILED -> stringResource(R.string.result_failed) to MaterialTheme.colorScheme.error
-                OperationOutcome.UNVERIFIED -> stringResource(R.string.result_unverified) to MaterialTheme.colorScheme.onSurfaceVariant
+            val color = when (op.outcome) {
+                OperationOutcome.SUCCESS -> MaterialTheme.colorScheme.primary
+                OperationOutcome.PARTIAL -> MaterialTheme.colorScheme.secondary
+                OperationOutcome.FAILED -> MaterialTheme.colorScheme.error
+                OperationOutcome.UNVERIFIED -> MaterialTheme.colorScheme.onSurfaceVariant
             }
+            // 批甲 A3：标题行与失败原因的文案统一出自 OperationText.kt（与详情/管理页结果卡同源）
             Text(
-                "$label · " + stringResource(R.string.result_counts, op.okCount, op.failCount),
+                operationTitle(op),
                 style = MaterialTheme.typography.titleMedium,
                 color = color
             )

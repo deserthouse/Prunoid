@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.deserthouse.prunoid.core.engine.AppliedRulesStore
 import io.github.deserthouse.prunoid.core.engine.BulkPlanExecutor
 import io.github.deserthouse.prunoid.core.engine.DisableEngine
+import io.github.deserthouse.prunoid.ui.operations.OpReason
 import io.github.deserthouse.prunoid.ui.operations.OperationCenter
 import io.github.deserthouse.prunoid.ui.operations.OperationItem
 import io.github.deserthouse.prunoid.ui.operations.OperationKind
@@ -252,7 +253,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 结果卡同步改判为失败（上面记的是引擎写入成功）
         opCenter.record(
             OperationKind.APPLY, pkg,
-            listOf(OperationItem("ledger", false, if (undone) "ledger write failed, change rolled back" else "ledger write failed, rollback incomplete")),
+            listOf(OperationItem("ledger", false, if (undone) BulkPlanExecutor.ROLLED_BACK else BulkPlanExecutor.ROLLBACK_INCOMPLETE)),
             okText + note, retryRuleIds = ruleIds,
         )
         return okText + note
@@ -428,11 +429,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         targets.sumOf { it.componentCount } - exec.compWritten, exec.touched.size
                     )) + backupSuffix(backup)
                 report("sdk-everywhere", doneMsg)
+                val planned = targets.sumOf { it.componentCount }
                 opCenter.record(
                     OperationKind.DISABLE_EVERYWHERE, plan.ruleId,
                     bulkItems,
                     doneMsg,
                     planId = plan.planId,
+                    // 批甲 A3：条目按应用计，组件级计数单独带——有写入即 PARTIAL，标题报"已写入 N 个组件"
+                    compWritten = exec.compWritten,
+                    compFailed = planned - exec.compWritten,
                 )
                 ""
             }
@@ -529,7 +534,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (perItem.isNotEmpty()) {
                         opCenter.record(
                             OperationKind.SET_SDK_FOR_APP, pkg,
-                            perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else "pm restore failed") },
+                            perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else OpReason.PM_RESTORE_FAILED) },
                             "",
                         )
                     }
@@ -551,14 +556,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         if (perItem.isNotEmpty()) {
                             opCenter.record(
                                 OperationKind.SET_SDK_FOR_APP, pkg,
-                                perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else "pm restore failed") } +
-                                    OperationItem("ifw", r2.isSuccess, if (r2.isSuccess) "" else "ifw remove failed"),
+                                perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else OpReason.PM_RESTORE_FAILED) } +
+                                    OperationItem("ifw", r2.isSuccess, if (r2.isSuccess) "" else OpReason.IFW_REMOVE_FAILED),
                                 appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size),
                             )
                         } else if (!r2.isSuccess) {
                             opCenter.record(
                                 OperationKind.SET_SDK_FOR_APP, pkg,
-                                listOf(OperationItem("ifw", false, "ifw remove failed")),
+                                listOf(OperationItem("ifw", false, OpReason.IFW_REMOVE_FAILED)),
                                 appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size),
                             )
                         }
@@ -575,9 +580,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (failedCount > 0) {
                         // 批W1：部分恢复——失败组件保持禁用并入可重试明细
                         val failItems = perItem.filter { !it.second }.map { (c, _) ->
-                            OperationItem(c, false, "pm restore failed")
+                            OperationItem(c, false, OpReason.PM_RESTORE_FAILED)
                         } + listOfNotNull(
-                            if (!ifwOk) OperationItem("ifw", false, "ifw remove failed") else null
+                            if (!ifwOk) OperationItem("ifw", false, OpReason.IFW_REMOVE_FAILED) else null
                         )
                         if (failItems.isNotEmpty()) {
                             opCenter.record(
@@ -1035,7 +1040,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             OperationKind.APPLY, scanned.packageName,
                             listOf(
                                 if (r.isSuccess) OperationItem("ifw-file", true, "")
-                                else OperationItem("ifw-file", false, r.exceptionOrNull()?.message?.take(120) ?: "ifw write failed")
+                                else OperationItem("ifw-file", false, r.exceptionOrNull()?.message?.take(120) ?: OpReason.IFW_WRITE_FAILED)
                             ),
                             appCtx.getString(R.string.vm_apply_ok, "IFW", r.getOrDefault(0)) + backupSuffix(backup),
                             retryRuleIds = selectedRuleIds,
@@ -1057,7 +1062,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         val okComps = perItem.filter { it.second }.map { it.first }
                         opCenter.record(
                             OperationKind.APPLY, scanned.packageName,
-                            perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else "pm disable failed") },
+                            perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else OpReason.PM_DISABLE_FAILED) },
                             appCtx.getString(R.string.vm_apply_ok, "PM", okComps.size) + backupSuffix(backup),
                             retryRuleIds = selectedRuleIds,
                         )
@@ -1149,7 +1154,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (perItem.isNotEmpty()) {
                     opCenter.record(
                         OperationKind.RESTORE, scanned.packageName,
-                        perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else "pm restore failed") },
+                        perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else OpReason.PM_RESTORE_FAILED) },
                         "",
                     )
                 }

@@ -41,6 +41,12 @@ val WarnOnContainerDark = Color(0xFFFFE3C4)
 // 暗色下品牌矢量头像的托底浅灰（深色品牌矢量在暗色卡上黑对黑不可见——批U1）
 val BrandTileDark = Color(0xFFC6C4CE)
 
+// 批甲 A12：单色品牌矢量的固定前景。这类矢量（assets/icons/lib_icons_mono.json）根节点带
+// ?android:attr/colorControlNormal，颜色随窗口主题解析而不是 MaterialTheme——深色下变白，落在
+// BrandTileDark 浅托底上只剩 1.48:1；ModalBottomSheet 另开 Dialog 窗口，同一图标进档案面板又换一个
+// 颜色（亮暗都只剩 1.0~1.3:1）。托底亮暗两套都是浅色，前景恒用深色墨；多色矢量不走这里（tint 会染色）。
+val BrandInk = Color(0xFF1D1B20)
+
 // 形状 role 化（批Q1）：替代散布的手写圆角。胶囊一律 CircleShape。
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -63,23 +69,6 @@ object MotionTokens {
     val fastSize: TweenSpec<androidx.compose.ui.unit.IntSize> = tween(FAST_MS, easing = FastOutSlowInEasing)
     fun <T> sheet(): TweenSpec<T> = tween(SHEET_MS, easing = FastOutSlowInEasing)
     fun <T> chart(): TweenSpec<T> = tween(CHART_MS, easing = FastOutSlowInEasing)
-}
-
-// 统计图表专用调色板（批Q6）：避开安全语义色相（红/橙/绿/中性灰），
-// 防止"分类占比"被误读为"风险等级"；亮暗两套，色相一一对应。
-// 批U（审查U-7）：quality 原与 infra（浅色 6D4C41）/other（暗色 BCAAA4）完全撞色，
-// 改石板蓝灰（455A64/78909C）——与两族棕色及 framework 亮蓝均拉开。
-fun chartColor(cat: String, dark: Boolean): Color = when (cat) {
-    "ads" -> if (dark) Color(0xFFB39DDB) else Color(0xFF5E35B1)
-    "push" -> if (dark) Color(0xFFF48FB1) else Color(0xFFAD1457)
-    "analytics" -> if (dark) Color(0xFF80DEEA) else Color(0xFF00838F)
-    "quality" -> if (dark) Color(0xFF78909C) else Color(0xFF455A64)
-    "social_or_pay" -> if (dark) Color(0xFF9FA8DA) else Color(0xFF3949AB)
-    "maps" -> if (dark) Color(0xFF4DD0E1) else Color(0xFF00ACC1)
-    "framework" -> if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0)
-    "infra" -> if (dark) Color(0xFFA1887F) else Color(0xFF6D4C41)
-    "security" -> if (dark) Color(0xFFFFF59D) else Color(0xFFF9A825)
-    else -> if (dark) Color(0xFFBCAAA4) else Color(0xFF8D6E63)
 }
 
 /** 批F3/PD4：暗色判断唯一出口——UI 层不再直接调 isSystemInDarkTheme */

@@ -1,5 +1,6 @@
 package io.github.deserthouse.prunoid.core.engine
 
+import io.github.deserthouse.prunoid.ui.operations.OpReason
 import io.github.deserthouse.prunoid.ui.operations.OperationItem
 
 /** 批Q1（B01）：批量执行核心——只消费冻结的 [RuleActionPlan]，按计划 engine 分派
@@ -40,7 +41,7 @@ internal object BulkPlanExecutor {
         plan: RuleActionPlan,
         applyIfw: suspend (String, Map<String, List<String>>) -> Result<Int>,
         applyPm: suspend (String, List<String>) -> List<Pair<String, Boolean>>,
-        guard: (String) -> String? = { pkg -> if (DisableEngine.isForbidden(pkg)) "protected" else null },
+        guard: (String) -> String? = { pkg -> if (DisableEngine.isForbidden(pkg)) OpReason.PROTECTED else null },
     ): ExecutionResult {
         var ok = 0
         var compWritten = 0
@@ -68,7 +69,7 @@ internal object BulkPlanExecutor {
                     } else {
                         results += TargetResult(
                             pa.packageName, false,
-                            r.exceptionOrNull()?.message?.take(120) ?: "ifw write failed", 0, emptyList(),
+                            r.exceptionOrNull()?.message?.take(120) ?: OpReason.IFW_WRITE_FAILED, 0, emptyList(),
                             failedComponents = components,
                         )
                     }
@@ -92,7 +93,7 @@ internal object BulkPlanExecutor {
                             failedComponents = components.filter { it !in okComps },
                         )
                     } else {
-                        val why = perItem.firstOrNull { !it.second }?.let { _ -> "pm disable failed" } ?: "pm disable failed"
+                        val why = OpReason.PM_DISABLE_FAILED
                         results += TargetResult(pa.packageName, false, why, 0, emptyList(), failedComponents = components)
                     }
                 }

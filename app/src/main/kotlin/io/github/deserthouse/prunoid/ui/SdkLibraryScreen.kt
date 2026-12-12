@@ -12,7 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.Sort
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -115,6 +115,9 @@ fun SdkLibraryScreen(
 
     SnackbarEffect(snackbar, st.message)
 
+    var libFilterSheet by remember { mutableStateOf(false) }
+    var libSortMenu by remember { mutableStateOf(false) }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -124,10 +127,54 @@ fun SdkLibraryScreen(
                         Text(stringResource(R.string.lib_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
                         Text(
                             if (st.scanning) stringResource(R.string.lib_scanning)
-                            else stringResource(R.string.lib_summary, foundCount, all.size),
+                            else stringResource(R.string.lib_summary, all.size),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                },
+                // 批甲 A6：筛选（已选分类挂数量徽标）与排序放顶栏操作区。原设计是放范围选项行尾，
+                // 但 360dp 宽时两枚芯片（119+113dp）加两个 48dp 图标按钮共需 360dp、内容区只有 328dp，
+                // 实测排序按钮被挤到第二行（2026-12-12 基线机）；顶栏在任何宽度、语言、字号下都不换行。
+                // 批S2：Filter（sheet）+ Sort（menu，带当前项勾选）；批X1（M06）：排序消费上方提升态；
+                // 批X5（M19）：libCat 由根路由传入（返回保留合同）
+                actions = {
+                    IconButton(onClick = { libFilterSheet = true }) {
+                        BadgedBox(badge = {
+                            if (libCat.isNotEmpty()) Badge { Text(libCat.size.toString()) }
+                        }) {
+                            Icon(
+                                Icons.Outlined.FilterList,
+                                contentDescription = if (libCat.isNotEmpty())
+                                    stringResource(R.string.filter_label_n, libCat.size)
+                                else stringResource(R.string.filter_label),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Box {
+                        val sortName = stringResource(
+                            if (libSortByName) R.string.lib_sort_name else R.string.lib_sort_hits
+                        )
+                        IconButton(onClick = { libSortMenu = true }) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.Sort,
+                                contentDescription = stringResource(R.string.lib_sort_cd, sortName),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        DropdownMenu(expanded = libSortMenu, onDismissRequest = { libSortMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.lib_sort_hits)) },
+                                trailingIcon = { if (!libSortByName) Icon(Icons.Outlined.Check, contentDescription = null) },
+                                onClick = { setSortByName(false); libSortMenu = false }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.lib_sort_name)) },
+                                trailingIcon = { if (libSortByName) Icon(Icons.Outlined.Check, contentDescription = null) },
+                                onClick = { setSortByName(true); libSortMenu = false }
+                            )
+                        }
                     }
                 },
             )
@@ -142,10 +189,10 @@ fun SdkLibraryScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
             )
+            // 批甲 A6：范围选项一行——"在机检出 N"只在范围选项上出现一次（顶栏副标题只报全库条数）；
+            // 筛选与排序在顶栏操作区（见上）
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
@@ -158,43 +205,6 @@ fun SdkLibraryScreen(
                     onClick = { setTab(1) },
                     label = { Text(stringResource(R.string.lib_tab_missing, all.size - foundCount)) }
                 )
-            }
-            // 批S2：筛选/排序与列表页同构——Filter（sheet）+ Sort（menu，带当前项勾选）
-            // 批X1（M06）：删除分支内同名遮蔽状态——排序消费上方提升态；
-            // 批X5（M19）：libCat 由根路由传入（返回保留合同）
-            var libFilterSheet by remember { mutableStateOf(false) }
-            var libSortMenu by remember { mutableStateOf(false) }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // 批CC（R5）：与首页同律紧凑化——按钮按内容取宽
-                FilledTonalButton(onClick = { libFilterSheet = true }) {
-                    Icon(Icons.Outlined.FilterList, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (libCat.isNotEmpty()) stringResource(R.string.filter_label_n, libCat.size)
-                         else stringResource(R.string.filter_label))
-                }
-                Box {
-                    FilledTonalButton(onClick = { libSortMenu = true }) {
-                        Icon(Icons.Outlined.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(if (libSortByName) R.string.sort_name else R.string.sort_default),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    DropdownMenu(expanded = libSortMenu, onDismissRequest = { libSortMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sort_default)) },
-                            trailingIcon = { if (!libSortByName) Icon(Icons.Outlined.Check, contentDescription = null) },
-                            onClick = { setSortByName(false); libSortMenu = false }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sort_name)) },
-                            trailingIcon = { if (libSortByName) Icon(Icons.Outlined.Check, contentDescription = null) },
-                            onClick = { setSortByName(true); libSortMenu = false }
-                        )
-                    }
-                }
             }
             if (libFilterSheet) {
                 ModalBottomSheet(onDismissRequest = { libFilterSheet = false }) {

@@ -71,10 +71,16 @@
     <string name="sel_count_line">已选 %1$d 个 SDK · %2$d 个组件</string>
     <string name="draft_stale">规则库已更新——当前选择基于旧版本，建议重新确认后再应用</string>
     <string name="result_success">成功</string>
-    <string name="result_partial">部分成功</string>
+    <string name="result_partial">部分完成</string>
     <string name="result_failed">失败</string>
     <string name="result_unverified">未核实</string>
     <string name="result_counts">%1$d 项成功 · %2$d 项失败</string>
+    <!-- 批甲 A3：批量写入的条目按应用计，标题改报组件级计数 -->
+    <string name="result_comp_counts">已写入 %1$d 个组件 · %2$d 个失败</string>
+    <!-- 批甲 A4：结果明细里的固定原因码（协议层是英文代码串，展示层翻译） -->
+    <string name="reason_rolled_back">账本写入失败，本次变更已撤销</string>
+    <string name="reason_rollback_incomplete">账本写入失败，撤销未完成</string>
+    <string name="reason_partial">已写入 %1$d/%2$d 个组件</string>
     <string name="result_more">另有 %1$d 项未列出</string>
     <string name="result_retry">恢复当时选择并重试</string>
     <string name="manage_subtitle">在机命中 %1$d 个应用</string>
@@ -127,17 +133,20 @@
     <string name="lib_subtitle">在机检出 / 未检出</string>
     <string name="lib_title">SDK 库</string>
     <string name="lib_scanning">扫描中…（统计暂为上次结果）</string>
-    <string name="lib_summary">在机检出 %1$d · 全库 %2$d</string>
+    <string name="lib_summary">全库 %1$d 条</string>
     <string name="lib_search_hint">搜索 SDK 名 / 开发者</string>
     <string name="lib_tab_found">在机检出 (%1$d)</string>
     <string name="lib_tab_missing">未检出 (%1$d)</string>
+    <!-- 批甲 A6：排序菜单两项写明依据；图标按钮的读屏描述 -->
+    <string name="lib_sort_hits">按命中应用数</string>
+    <string name="lib_sort_name">按名称</string>
+    <string name="lib_sort_cd">排序：%1$s</string>
     <string name="lib_empty">无匹配条目</string>
     <string name="lib_empty_found_hint">当前作用域只搜索在机检出；未检出页签可能仍有匹配</string>
     <string name="lib_empty_found_switch">查看未检出</string>
     <!-- 统计页 -->
     <string name="stats_identified">命中次数（跨应用）</string>
     <string name="stats_blocked">已管组件（按账本）</string>
-    <string name="stats_apps">扫描应用（含系统）%1$d</string>
     <string name="stats_distinct">独立 SDK</string>
     <string name="stats_cat_title">SDK 分类分布（按命中次数）</string>
     <string name="stats_title">统计</string>
@@ -226,7 +235,7 @@
     <string name="notif_perm_legacy">此 Android 版本无需该权限</string>
         <string name="stats_cat_total_line">共 %1$d 次命中（跨应用）</string>
         <string name="stats_cats_more">展开其余 %1$d 类（合计 %2$d 次命中）</string>
-        <string name="stats_summary_line">命中 %1$d 次 · 扫描 %2$d 个应用</string>
+        <string name="stats_summary_line">扫描 %1$d 个应用（含系统）</string>
         <string name="stats_empty_title">暂无扫描数据</string>
     <string name="exec_nav_sub">默认引擎 %1$s · 自动重应用 %2$s</string>
     <string name="common_on">开</string>
@@ -324,6 +333,8 @@
     <string name="sheet_onsite_line">在机命中 %1$d · 现场禁用 %2$d · 本工具账本 %3$d</string>
     <string name="sheet_ledger_line">在机命中 %1$d · 本工具账本 %2$d</string>
     <string name="sheet_usage_title">用途与影响</string>
+    <!-- 批甲 A7：用途一句话之后、整段描述之前的小标题 -->
+    <string name="sheet_full_desc">完整说明</string>
     <string name="sheet_data_title">资料与组件清单</string>
     <string name="sec_general">常用偏好</string>
     <string name="sec_exec">执行与自动化</string>

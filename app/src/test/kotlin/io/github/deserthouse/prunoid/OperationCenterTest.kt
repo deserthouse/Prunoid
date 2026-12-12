@@ -52,4 +52,36 @@ class OperationCenterTest {
         assertEquals(1, c.operations.value.first().id)
         assertEquals(4, c.operations.value.last().id) // operationId 单调（AV06 协议层）
     }
+
+    /** 批甲 A3：批量写入的条目按应用计——单应用 46/51 个组件写入成功时成功条目是 0 个。 */
+    @Test
+    fun `有组件真实写入时判部分完成而不是失败`() {
+        val c = OperationCenter()
+        val op = c.record(
+            OperationKind.DISABLE_EVERYWHERE, "rule", listOf(OperationItem("com.a", false)),
+            "m", compWritten = 46, compFailed = 5,
+        )
+        assertEquals(OperationOutcome.PARTIAL, op.outcome)
+        assertEquals(46, op.compWritten)
+        assertEquals(5, op.compFailed)
+        assertEquals(0, op.okCount)   // 条目计数如实不变——标题的组件级计数取自 compWritten/compFailed
+        assertEquals(1, op.failCount)
+    }
+
+    @Test
+    fun `零写入仍然是失败，条目有成功项时照旧按条目判`() {
+        val c = OperationCenter()
+        val none = c.record(
+            OperationKind.DISABLE_EVERYWHERE, "rule", listOf(OperationItem("com.a", false)), "m", compWritten = 0,
+        )
+        assertEquals(OperationOutcome.FAILED, none.outcome)
+        val byItems = c.record(
+            OperationKind.APPLY, "p", listOf(OperationItem("a", true), OperationItem("b", false)), "m",
+        )
+        assertEquals(OperationOutcome.PARTIAL, byItems.outcome)
+        val allOk = c.record(
+            OperationKind.APPLY, "p", listOf(OperationItem("a", true)), "m", compWritten = 0, compFailed = 9,
+        )
+        assertEquals(OperationOutcome.SUCCESS, allOk.outcome)
+    }
 }

@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import io.github.deserthouse.prunoid.core.engine.RuleGuardService
 import io.github.deserthouse.prunoid.core.scanner.ScannedApp
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.outlined.Apps
@@ -39,6 +40,7 @@ import io.github.deserthouse.prunoid.ui.SdkLibraryScreen
 import io.github.deserthouse.prunoid.ui.SdkPrunerTheme
 import io.github.deserthouse.prunoid.ui.SettingsScreen
 import io.github.deserthouse.prunoid.ui.StatsScreen
+import io.github.deserthouse.prunoid.ui.MotionTokens
 
 class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,12 +96,12 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
 /** 批P0-1：导航状态快照——Crossfade 退场期间持有旧状态，不再读活状态。
  *  批EE4（六审 B04）：selected 降为包名——普通 remember 持整个 ScannedApp 无生命周期契约，
  *  旋转/进程恢复丢详情位；对象从 VM 事实源按包名派生。
- *  批FF-B1③/B3（AA3）：新增 SDK 管理目的地（manageRuleId）。 */
+ *  批FF-B1③/B3（AA3）：新增 SDK 管理目的地（manageRuleId）。
+ *  批甲 A1（2026-12-12）：去掉 tab——根页三个 tab 的正文直接切换，不进 Crossfade（见下方注释）。 */
 private data class NavTarget(
     val inSettings: Boolean,
     val selectedPkg: String?,
-    val manageRuleId: String?,
-    val tab: Int
+    val manageRuleId: String?
 )
 
 // 三屏切换（列表/详情/设置），各自持有 Scaffold；外层只做选中状态管理
@@ -161,14 +163,22 @@ fun SdkPrunerApp() {
     // 批P0-1 修复：Crossfade target 持有导航键（退场期间按键派生旧对象渲染，不读可空活状态）。
     // 旧实现 target 存 selected?.packageName、内容读活状态 selected!!——返回动画期间
     // selected 已置 null 而旧内容仍被组合 → NPE 必崩（0.12.0/0.13.0 均受影响）
-    androidx.compose.animation.Crossfade(targetState = NavTarget(inSettings, selectedPkg, manageRuleId, tab), label = "nav") { nav ->
+    // 批甲 A1（2026-12-12）：导航键不再含 tab，渐变规格显式取 MotionTokens.fastFloat（150 ms）。
+    // 主题注释自批V8 起写的就是"根 tab 瞬切、目的地进出才渐变"，但代码一直是 tab 在渐变键里、
+    // 且没传规格——走库默认 300 ms 的交叉渐变，切 tab 时新旧两页正文叠读约 0.25 秒（2026-12-11 录屏）。
+    // 现在根 Scaffold 与底部导航常驻，只有进出详情／设置／管理页才渐变；根页分支读活 tab（非空）。
+    androidx.compose.animation.Crossfade(
+        targetState = NavTarget(inSettings, selectedPkg, manageRuleId),
+        animationSpec = MotionTokens.fastFloat,
+        label = "nav",
+    ) { nav ->
         val navApp = nav.selectedPkg?.let { pkg -> st.apps.firstOrNull { it.packageName == pkg } }
         when {
             nav.inSettings -> SettingsScreen(vm, onBack = { inSettings = false })
             nav.manageRuleId != null -> SdkManageScreen(
                 vm, nav.manageRuleId,
                 query = manageQueries.value[nav.manageRuleId] ?: "",
-                onQueryChange = { q -> if (nav.manageRuleId != null) manageQueries.value = manageQueries.value + (nav.manageRuleId to q) },
+                onQueryChange = { q -> manageQueries.value = manageQueries.value + (nav.manageRuleId to q) },
                 onBack = { manageRuleId = null },
             )
             navApp != null -> AppDetailScreen(navApp, vm, onBack = { selectedPkg = null })
@@ -195,41 +205,44 @@ fun SdkPrunerApp() {
                     )
                 }
             }
-        ) { padding ->
-                    Box(Modifier.padding(padding)) {
-                        when (nav.tab) {
-                            0 -> AppListScreen(
-                                vm,
-                                listStateState = listListState,
-                                queryState = listQuery,
-                                onQueryChange = { listQuery.value = it },
-                                sortNameState = listSortName,
-                                onSortNameChange = { listSortName.value = it },
-                                onOpen = { selectedPkg = it.packageName },
-                                onOpenSettings = { inSettings = true },
-                                onOpenLibrary = { tab = 1 }
-                            )
-                            1 -> SdkLibraryScreen(
-                                vm,
-                                libCatState = libCatState,
-                                libFilterKeyState = libFilterKey,
-                                queryState = libQuery,
-                                libTabState = libTab,
-                                sortByNameState = libSortByName,
-                                listState = libListState,
-                                pendingRuleId = pendingLibQuery,
-                                onConsumePendingRule = { pendingLibQuery = null },
-                                onOpenManage = {
-                                    manageQueries.value = manageQueries.value + (it to (manageQueries.value[it] ?: ""))
-                                    manageRuleId = it
-                                },
-                            )
-                            else -> StatsScreen(vm, onOpenSdk = { name ->
-                                pendingLibQuery = name
-                                tab = 1
-                            })
-                        }
+            ) { padding ->
+                // 批甲 A1：消费 insets——三个根页各自的 TopAppBar 默认会再留一次状态栏，
+                // 此前上下各留一层（420dpi 下根页标题比二级页低 128px，换页时顶栏上下跳）。
+                // 状态栏区域改由根 Scaffold 的底色绘制。NavRootGuardTest 守卫。
+                Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
+                    when (tab) {
+                        0 -> AppListScreen(
+                            vm,
+                            listStateState = listListState,
+                            queryState = listQuery,
+                            onQueryChange = { listQuery.value = it },
+                            sortNameState = listSortName,
+                            onSortNameChange = { listSortName.value = it },
+                            onOpen = { selectedPkg = it.packageName },
+                            onOpenSettings = { inSettings = true },
+                            onOpenLibrary = { tab = 1 }
+                        )
+                        1 -> SdkLibraryScreen(
+                            vm,
+                            libCatState = libCatState,
+                            libFilterKeyState = libFilterKey,
+                            queryState = libQuery,
+                            libTabState = libTab,
+                            sortByNameState = libSortByName,
+                            listState = libListState,
+                            pendingRuleId = pendingLibQuery,
+                            onConsumePendingRule = { pendingLibQuery = null },
+                            onOpenManage = {
+                                manageQueries.value = manageQueries.value + (it to (manageQueries.value[it] ?: ""))
+                                manageRuleId = it
+                            },
+                        )
+                        else -> StatsScreen(vm, onOpenSdk = { name ->
+                            pendingLibQuery = name
+                            tab = 1
+                        })
                     }
+                }
             }
         }
     }
