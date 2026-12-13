@@ -45,7 +45,8 @@
     <string name="apply_selected">Apply selected (%1$d)</string>
     <string name="apply_rules">Apply rules</string>
     <string name="restore">Restore</string>
-    <string name="detail_summary">v%1$s · %2$d SDKs · %3$d matched components</string>
+    <plurals name="detail_summary"><item quantity="one">v%1$s · %2$d SDK</item><item quantity="other">v%1$s · %2$d SDKs</item></plurals>
+    <plurals name="detail_component_count"><item quantity="one">%1$d matched component</item><item quantity="other">%1$d matched components</item></plurals>
     <string name="applied_line">%1$d components applied (%2$s)</string>
     <string name="ifw_desc">IFW: blocks components at the system framework level; the app is not notified and cannot re-enable them on its own (recommended)</string>
     <string name="pm_desc">pm disable: compatible, but the app may recover by itself</string>
@@ -57,7 +58,10 @@
     <string name="type_receiver">Receiver</string>
     <string name="type_provider">Provider</string>
     <string name="filter_all">All</string>
-    <string name="showing_sdks">Showing %1$d SDKs</string>
+    <plurals name="showing_sdks">
+        <item quantity="one">Showing %1$d SDK</item>
+        <item quantity="other">Showing %1$d SDKs</item>
+    </plurals>
     <string name="select_all_filtered">Select all filtered</string>
     <string name="select_none">Select none</string>
     <string name="cd_detail">Details</string>
@@ -373,7 +377,7 @@
     <string name="addsource_disclosure">Custom sources count as low confidence — they never outrank official high-confidence rules on id conflict. Only add sources you trust.</string>
     <string name="block_everywhere">Block in all apps (%1$d)</string>
     <string name="unmatched_pending_hint">Unrecognized groups selected — finish "Disable selected" inside the card first.</string>
-    <string name="precheck_note">Nothing pre-checked — review and tick yourself</string>
+    <string name="precheck_note">Nothing pre-checked — review\u00A0first</string>
     <string name="restore_app_confirm">Restores all blocking applied by Prunoid in this app (IFW rules removed + pm re-enabled). Rules written by other tools are kept.</string>
     <string name="guide_title">Start in three steps</string>
     <string name="guide_body">1) Pull down to scan; 2) open an app and tick SDKs to block (nothing pre-checked — review each yourself); 3) tap "Apply rules". Engines and rule sources live in Settings.</string>

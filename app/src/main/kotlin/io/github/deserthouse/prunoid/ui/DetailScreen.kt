@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,7 +17,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
@@ -42,8 +42,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.deserthouse.prunoid.ui.operations.OperationKind
@@ -90,13 +93,15 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
     }
     // 分类筛选：null = 全部
     // 批P1#14：列表级 SDK 分类筛选传导进详情（用户"只关心广告"的意图不丢失；详情内可再改）
-    var catFilter by remember(app.packageName) {
+    // 批丙 C1：查询词、分类筛选与视图页签随页面重建保留（旋转、切换深色模式、切换语言后不必重筛）；
+    // 离开详情页即弃，与勾选草稿同一规则。此前是普通 remember，转一下屏幕筛选就没了
+    var catFilter by rememberSaveable(app.packageName) {
         mutableStateOf(st.filters.catSel.singleOrNull())
     }
     // SDK 档案卡弹层（Blocker/LibChecker 模式）：点卡片打开
     var sheetFor by remember { mutableStateOf<SdkHit?>(null) }
-    var detailTab by remember { mutableStateOf(0) }   // 0=SDK 视图 1=组件视图
-    var compTypeFilter by remember { mutableStateOf<String?>(null) }  // 组件视图类型过滤
+    var detailTab by rememberSaveable(app.packageName) { mutableStateOf(0) }   // 0=SDK 视图 1=组件视图
+    var compTypeFilter by rememberSaveable(app.packageName) { mutableStateOf<String?>(null) }  // 组件视图类型过滤
     val appliedEntry = st.applied[app.packageName]
     // 安全分层：白名单命中（框架/核心）= 硬拦截；批X1（审查 R03）：其余系统预装包也一律硬拦
     // （真实包属性判定在引擎执行层 isBlockedTarget，此处 UI 同步收紧——"警告后可操作"路线废除）
@@ -112,7 +117,11 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
     SnackbarEffect(snackbar, msg, msgSeq)
 
     // 分类筛选后的可见 SDK 与勾选摘要（批L3：加视图内搜索）
-    var sdkQuery by remember(app.packageName) { mutableStateOf("") }
+    var sdkQuery by rememberSaveable(app.packageName) { mutableStateOf("") }
+    // 批丙 C1：工具条的展开状态也随页面重建保留——查询词已经保留了，工具条却在重建后收起的话，
+    // 列表会被一个看不见的查询词筛着（2026-12-13 切深色时实测抓出）。提升到屏级声明，
+    // 不跟着懒列表里的那一条目一起被回收
+    var toolsOpen by rememberSaveable(app.packageName) { mutableStateOf(false) }
     val visibleSdks = remember(app.matchedSdks, catFilter, sdkQuery) {
         app.matchedSdks
             .let { l -> if (catFilter == null) l else l.filter { it.category == catFilter } }
@@ -432,7 +441,7 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
             }
         }
     ) { padding ->
-        var compQuery by remember(app.packageName) { mutableStateOf("") }
+        var compQuery by rememberSaveable(app.packageName) { mutableStateOf("") }
         val compRows = remember(app, compTypeFilter, compQuery) {
             app.matchedSdks.flatMap { sdk ->
                 sdk.matchedComponents.mapNotNull { cn ->
@@ -451,19 +460,24 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
             }.sortedBy { it.first }
         }
         val detailListState = rememberLazyListState()
+        // 批丙 C1：条目之间不再统一留 12dp——SDK 行要连成一张表，间距由各块自己给
         LazyColumn(
             Modifier.padding(padding).fillMaxSize(),
             state = detailListState,
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(16.dp)
         ) {
-            item { DetailHeaderCard(app, st, appliedEntry, pm, versionName) { sheetFor = it } }
+            item(key = "header") {
+                // 批R1（V02）：头部卡去重压缩——应用名归顶栏（原卡内 titleMedium 与顶栏重复）
+                Box(Modifier.padding(bottom = 12.dp)) {
+                    DetailHeaderCard(app, st, appliedEntry, pm, versionName) { sheetFor = it }
+                }
+            }
             // 批R1（V02）：引擎选择自列表主路径移除——原全宽段选与视图切换同排同强轮廓，
             // 策略与导航争夺同一级注意力；引擎降为底部提交计划区的低一级入口（见 bottomBar），
             // 机制说明随菜单按需展开（原单行折叠摘要一并移除）。
             // 分类筛选：按 category 过滤 + 批量勾选操作
-            item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            item(key = "tabs") {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     SegmentedButton(
                         selected = detailTab == 0,
                         onClick = { detailTab = 0 },
@@ -477,11 +491,12 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
             if (detailTab == 0) {
-                item {
+                item(key = "tools") {
                     // 批N1（F01）：清单工具收合——搜索/分类/全选默认折为工具条（原三块占 ~500px，
                     // 360dp 首条 SDK 行被切出首屏）。零预选说明保持全文可见（验收：含义完整可读）。
-                    var toolsOpen by remember { mutableStateOf(false) }
-                    Column {
+                    // 批丙 C1：计数与零预选说明并成一行（原上下两行），放不下时自然折行
+                    // （工具条的展开状态提升在屏级声明，见 toolsOpen）
+                    Column(Modifier.padding(bottom = 4.dp)) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -497,11 +512,20 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(Modifier.width(8.dp))
+                            val noteColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            val noteSize = MaterialTheme.typography.labelSmall
                             Text(
-                                stringResource(R.string.showing_sdks, visibleSdks.size),
+                                buildAnnotatedString {
+                                    append(pluralStringResource(R.plurals.showing_sdks, visibleSdks.size, visibleSdks.size))
+                                    append(" · ")
+                                    withStyle(SpanStyle(color = noteColor, fontSize = noteSize.fontSize)) {
+                                        append(stringResource(R.string.precheck_note))
+                                    }
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.weight(1f)
                             )
+                            Spacer(Modifier.width(4.dp))
                             Icon(
                                 Icons.Outlined.ExpandMore,
                                 contentDescription = null,
@@ -510,12 +534,6 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                                     .graphicsLayer { rotationZ = if (toolsOpen) 180f else 0f }
                             )
                         }
-                        Text(
-                            stringResource(R.string.precheck_note),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                         androidx.compose.animation.AnimatedVisibility(visible = toolsOpen) {
                             Column {
                                 Spacer(Modifier.height(8.dp))
@@ -565,10 +583,10 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
             if (detailTab == 1) {
-                item {
+                item(key = "comp-filter") {
                     // 组件视图类型过滤
                     Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp).horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
@@ -588,13 +606,13 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                item {
+                item(key = "comp-search") {
                     // 批L3：组件视图搜索（批Q4 统一组件）
                     SearchField(
                         value = compQuery,
                         onValueChange = { compQuery = it },
                         placeholder = { Text(stringResource(R.string.search_comp_hint)) },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
                     )
                 }
                 // 批HH3（S8）：组件视图空态——过滤致空给就地恢复动作（空态统一，D06/U02 模式）
@@ -623,6 +641,8 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                         headlineContent = {
                             Text(cn.substringAfterLast('.'), style = MaterialTheme.typography.bodyMedium)
                         },
+                        // 批丙 C1：条目间不再统一留 12dp，组件行自己留（SDK 行才连成一张表）
+                        modifier = Modifier.padding(bottom = 12.dp),
                         supportingContent = {
                             Text(
                                 cn,
@@ -652,39 +672,48 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                 }
                 } // 批HH3（S8）：else compRows 非空分支闭合
             }
-            if (detailTab == 0) items(visibleSdks, key = { it.ruleId }) { hit ->
+            if (detailTab == 0) itemsIndexed(visibleSdks, key = { _, it -> it.ruleId }) { index, hit ->
                 val checked = hit.ruleId in selected
-                // 批AA2（M3E 评审 E02 方案一）：整行点击=选择（常用动作优先），行尾独立图标进
-                // SDK 档案（原 ExpandMore 暗示原地展开而实为模态档案，图标语义一并修正）；
-                // 选中态 tonal 容器持续可见——滚动中可辨认已选集合；风险徽标保持语义色不参与选择反馈
-                Card(
-                    // 批EE2（六审 B02）：busy 期锁选择面——执行中改选不再进入会被成功回调误清的草稿
-                    onClick = { if (!st.busy) selected = if (checked) selected - hit.ruleId else selected + hit.ruleId },
-                    Modifier
-                        .fillMaxWidth()
-                        .animateItem(),
-                    colors = if (checked) CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ) else CardDefaults.cardColors()
-                ) {
-                    // 批FF4（七审 AV08）：窄宽度（<380dp）两层布局——名称+Info 上层、分类/风险下层；
-                    // 对象身份优先可读，分类不再拆孤字；选择触达仍覆盖整行（Card onClick 不变）
-                    val liveSet = st.liveDisabled[app.packageName]
-                    val disN = liveSet?.count { c ->
-                        hit.matchedComponents.any { it == c || (app.packageName + "/" + it) == c }
-                    } ?: 0
-                    val metaText = if (disN > 0) categoryLabel(hit.category) + " · " + stringResource(R.string.disabled_count, disN)
-                        else categoryLabel(hit.category)
-                    val metaColor = if (disN > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
-                    // 批R1（V03）：SDK 行统一两层合同——首行=名称+Info（身份优先），次行=类别·现场状态+安全
-                    // 徽标（风险语义与元数据分离）。原 <380dp 分支造成 411dp 单行拥挤与 360dp 行高跳变
-                    // 两套阅读节奏；全宽度同构后触区不变（整行选择+Info 独立）。
-                    // 批U4（C08）：共享文本轨道——名称与元数据同一 weight 文本列（原第二层
-                    // 硬编码 start50 形成双轨道）；Checkbox/Info 固定前后列，整行选择语义不变
+                // 批丙 C1（0.35.0）：SDK 行由独立灰卡改连续列表（12-11 视觉打磨报告的详情行稿）——
+                // 普通行之间用分隔线，整行色面只给已选。行距实测从 93dp（81dp 的卡 + 12dp 间隔）收到 68dp
+                //（头像 32dp + 徽标行 24dp + 上下各 6dp；勾选框 48dp 的触区仍在行内）：常规屏首屏
+                // 放得下 6 条完整的 SDK 行（原 4 条），360dp·1.3 倍字体·深色下 4 条（原 2 条）。
+                // 行高不随选中变化（只换背景）：勾选与取消时，同一行的视口位置不跳。
+                // 最后一行下面不画线（列表末尾不留悬空的分隔线）。
+                val nextChecked = visibleSdks.getOrNull(index + 1)?.ruleId in selected
+                val lastRow = index == visibleSdks.lastIndex
+                Box(Modifier.fillMaxWidth().animateItem()) {
+                    // 批AA2（M3E 评审 E02 方案一）：整行点击=选择（常用动作优先），行尾独立图标进
+                    // SDK 档案（原 ExpandMore 暗示原地展开而实为模态档案，图标语义一并修正）；
+                    // 选中态 tonal 容器持续可见——滚动中可辨认已选集合；风险徽标保持语义色不参与选择反馈
                     Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                        // 批EE2（六审 B02）：busy 期锁选择面——执行中改选不再进入会被成功回调误清的草稿
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (checked) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                            )
+                            .clickable(enabled = !st.busy) {
+                                selected = if (checked) selected - hit.ruleId else selected + hit.ruleId
+                            }
+                            .padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // 批FF4（七审 AV08）：窄宽度（<380dp）两层布局——名称+Info 上层、分类/风险下层；
+                        // 对象身份优先可读，分类不再拆孤字；选择触达仍覆盖整行（整行点击不变）
+                        val liveSet = st.liveDisabled[app.packageName]
+                        val disN = liveSet?.count { c ->
+                            hit.matchedComponents.any { it == c || (app.packageName + "/" + it) == c }
+                        } ?: 0
+                        val metaText = if (disN > 0) categoryLabel(hit.category) + " · " + stringResource(R.string.disabled_count, disN)
+                            else categoryLabel(hit.category)
+                        val metaColor = if (disN > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                        // 批R1（V03）：SDK 行统一两层合同——首行=名称+Info（身份优先），次行=类别·现场状态+安全
+                        // 徽标（风险语义与元数据分离）。原 <380dp 分支造成 411dp 单行拥挤与 360dp 行高跳变
+                        // 两套阅读节奏；全宽度同构后触区不变（整行选择+Info 独立）。
+                        // 批U4（C08）：共享文本轨道——名称与元数据同一 weight 文本列（原第二层
+                        // 硬编码 start50 形成双轨道）；Checkbox/Info 固定前后列，整行选择语义不变
                         Checkbox(
                             checked = checked,
                             onCheckedChange = { on ->
@@ -721,12 +750,20 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                             )
                         }
                     }
+                    if (!checked && !nextChecked && !lastRow) {
+                        HorizontalDivider(
+                            Modifier.fillMaxWidth().align(Alignment.BottomStart),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                    }
                 }
             }
             // 未识别组件（LibChecker "Unmarked library" 语义）：只读展示，供人审与规则仓 PR
             if (detailTab == 0 && app.unmatched.isNotEmpty()) {
                 item(key = "unmatched") {
-                    UnmatchedCard(app, unmatchedSel, detailListState, vm) { msg = it; msgSeq++ }
+                    Box(Modifier.padding(top = 12.dp)) {
+                        UnmatchedCard(app, unmatchedSel, detailListState, vm) { msg = it; msgSeq++ }
+                    }
                 }
             }
         }
@@ -828,187 +865,173 @@ private fun DetailHeaderCard(
     // 批AA1（M3E 评审 E01）：技术元数据（Target/Min/体积/时间/快捷头像）折叠——
     // 首屏让位给"对象+识别范围+当前状态"，选择任务优先
     var techOpen by remember { mutableStateOf(false) }
-            Card(Modifier.fillMaxWidth()) {
-                    // 批R1（V02）：头部卡去重压缩——应用名归顶栏（原卡内 titleMedium 与顶栏重复），
-                    // 图标 52→40dp、内边距 16→12dp；保留两项有标签事实（现场禁用/本工具管理）
-                    // 与技术详情折叠，首屏高度让位 SDK 工作区。
-                    Column(Modifier.padding(12.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            val icon = st.icons[app.packageName]
-                            AppIconImage(icon, Modifier.size(40.dp))
-                            Column {
-                                Text(
-                                    app.packageName,
-                                    fontFamily = FontFamily.Monospace,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    stringResource(R.string.detail_summary, versionName, app.matchedSdks.size, app.matchedSdks.sumOf { it.matchedComponents.size }),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                // 批AA1：Target/Min/体积/安装时间折叠进"技术详情"（首屏让位选择任务）
-                            }
-                        }
-                        // 批N1（F01）：安全分布图例移入技术详情折叠区——360dp 首屏让位 SDK 行
-                        //（等级信息仍逐行有 SafetyBadge，不以色代义不丢失）
-                        // 批AA1：已检出 SDK 快捷条折叠进技术详情（与下方列表功能重复，档案入口由
-                        // 选择行行尾图标承担）
-                        // 批G：现场口径行独立于 applied 记账显示（IFW+pm 两处，来源不限本应用）
-                        val liveN = st.liveDisabled[app.packageName]?.size ?: -1
+    Card(Modifier.fillMaxWidth()) {
+        // 批R1（V02）：头部卡去重压缩——应用名归顶栏（原卡内 titleMedium 与顶栏重复），
+        // 图标 52→40dp、内边距 16→12dp；保留两项有标签事实（现场禁用/本工具管理）
+        // 与技术详情折叠，首屏高度让位 SDK 工作区。
+        // 批丙 C1（0.35.0）：头部并为一行——图标、包名、“vX · N 个 SDK”，技术详情的开关挪到行尾；
+        // 两项事实并成一段，有才占高度；已识别组件数挪进技术详情。此前连事实行与技术详情行
+        // 约占 150dp，常规屏首屏只放得下 4 条完整的 SDK 行。
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val icon = st.icons[app.packageName]
+                AppIconImage(icon, Modifier.size(40.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        app.packageName,
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        pluralStringResource(
+                            R.plurals.detail_summary, app.matchedSdks.size, versionName, app.matchedSdks.size
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    // 批AA1：Target/Min/体积/安装时间折叠进"技术详情"（首屏让位选择任务）
+                }
+                // 技术详情的开关在行尾；批CC（R5）：箭头随展开旋转——展开方向可读
+                IconButton(onClick = { techOpen = !techOpen }) {
+                    Icon(
+                        Icons.Outlined.ExpandMore,
+                        contentDescription = stringResource(R.string.detail_tech),
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer { rotationZ = if (techOpen) 180f else 0f }
+                    )
+                }
+            }
+            // 批N1（F01）：安全分布图例移入技术详情折叠区——360dp 首屏让位 SDK 行
+            //（等级信息仍逐行有 SafetyBadge，不以色代义不丢失）
+            // 批AA1：已检出 SDK 快捷条折叠进技术详情（与下方列表功能重复，档案入口由
+            // 选择行行尾图标承担）
+            // 批G：现场口径独立于 applied 记账显示（IFW+pm 两处，来源不限本应用）
+            val liveN = st.liveDisabled[app.packageName]?.size ?: -1
+            if (liveN >= 0 || appliedEntry != null) {
+                Text(
+                    buildAnnotatedString {
                         if (liveN >= 0) {
-                            Spacer(Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Outlined.FactCheck,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    stringResource(R.string.live_line, liveN),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.tertiary)) {
+                                append(stringResource(R.string.live_line, liveN))
                             }
                         }
                         appliedEntry?.let { e ->
-                            Spacer(Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Outlined.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
+                            if (liveN >= 0) append(" · ")
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                                append(
                                     stringResource(R.string.applied_line, e.components.size, e.engine) +
-                                        if (e.at > 0) " · ${fmtTime(e.at)}" else "",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
+                                        if (e.at > 0) " · ${fmtTime(e.at)}" else ""
                                 )
                             }
                         }
-                        // 批AA1：技术详情折叠区——Target/Min/体积、安装/更新时间、SDK 快捷条
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+                )
+            }
+            if (techOpen) {
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Text(
+                        pluralStringResource(
+                            R.plurals.detail_component_count, app.matchedSdks.sumOf { it.matchedComponents.size },
+                            app.matchedSdks.sumOf { it.matchedComponents.size },
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    // 批N1（F01）：安全分布图例（自首屏移入——数字+文字图例不靠猜色）
+                    if (app.matchedSdks.isNotEmpty()) {
                         Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable { techOpen = !techOpen }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            // 批CC（R5）：箭头随展开旋转——展开方向可读
-                            Icon(
-                                Icons.Outlined.ExpandMore,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .graphicsLayer { rotationZ = if (techOpen) 180f else 0f }
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                stringResource(R.string.detail_tech),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Safety.entries.forEach { s ->
+                                val n = app.matchedSdks.count { it.safety == s }
+                                if (n > 0) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier
+                                                .size(8.dp)
+                                                .background(safetyColors(s, isDark()).container, RoundedCornerShape(50))
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(
+                                            "$n " + safetyLabel(s),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        if (techOpen) {
-                            Column(Modifier.fillMaxWidth()) {
-                                // 批N1（F01）：安全分布图例（自首屏移入——数字+文字图例不靠猜色）
-                                if (app.matchedSdks.isNotEmpty()) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Safety.entries.forEach { s ->
-                                            val n = app.matchedSdks.count { it.safety == s }
-                                            if (n > 0) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Box(
-                                                        Modifier
-                                                            .size(8.dp)
-                                                            .background(safetyColors(s, isDark()).container, RoundedCornerShape(50))
-                                                    )
-                                                    Spacer(Modifier.width(3.dp))
-                                                    Text(
-                                                        "$n " + safetyLabel(s),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    val appInfo = remember(app.packageName) {
+                        runCatching { pm.getApplicationInfo(app.packageName, 0) }.getOrNull()
+                    }
+                    val apkSizeMb = remember(app.packageName) {
+                        appInfo?.sourceDir?.let {
+                            runCatching { java.io.File(it).length() / 1048576 }.getOrNull()
+                        }
+                    }
+                    Text(
+                        buildString {
+                            append("Target ${appInfo?.targetSdkVersion ?: "?"} · Min ${appInfo?.minSdkVersion ?: "?"}")
+                            if (apkSizeMb != null) append(" · ${apkSizeMb} MB")
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (app.lastUpdateTime > 0L) {
+                        val fmt = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT) }
+                        Text(
+                            buildString {
+                                append(stringResource(R.string.installed_at, fmt.format(java.util.Date(app.firstInstallTime))))
+                                if (app.lastUpdateTime != app.firstInstallTime) {
+                                    append(" · ")
+                                    append(stringResource(R.string.updated_at, fmt.format(java.util.Date(app.lastUpdateTime))))
                                 }
-                                val appInfo = remember(app.packageName) {
-                                    runCatching { pm.getApplicationInfo(app.packageName, 0) }.getOrNull()
-                                }
-                                val apkSizeMb = remember(app.packageName) {
-                                    appInfo?.sourceDir?.let {
-                                        runCatching { java.io.File(it).length() / 1048576 }.getOrNull()
-                                    }
-                                }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    // 已检出 SDK 快捷条（点头像直达档案卡）
+                    if (app.matchedSdks.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            app.matchedSdks.take(10).forEach { hit ->
+                                // 批F2/PD2：48dp 最小触达 + clip(CircleShape) 修圆头像方波纹
+                                SdkMonogram(
+                                    hit.ruleId, hit.name,
+                                    Modifier
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .clickable { onOpenSheet(hit) }
+                                        .padding(8.dp)
+                                )
+                            }
+                            val rest = app.matchedSdks.size - 10
+                            if (rest > 0) {
                                 Text(
-                                    buildString {
-                                        append("Target ${appInfo?.targetSdkVersion ?: "?"} · Min ${appInfo?.minSdkVersion ?: "?"}")
-                                        if (apkSizeMb != null) append(" · ${apkSizeMb} MB")
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
+                                    "+$rest",
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (app.lastUpdateTime > 0L) {
-                                    val fmt = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT) }
-                                    Text(
-                                        buildString {
-                                            append(stringResource(R.string.installed_at, fmt.format(java.util.Date(app.firstInstallTime))))
-                                            if (app.lastUpdateTime != app.firstInstallTime) {
-                                                append(" · ")
-                                                append(stringResource(R.string.updated_at, fmt.format(java.util.Date(app.lastUpdateTime))))
-                                            }
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                // 已检出 SDK 快捷条（点头像直达档案卡）
-                                if (app.matchedSdks.isNotEmpty()) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(
-                                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        app.matchedSdks.take(10).forEach { hit ->
-                                            // 批F2/PD2：48dp 最小触达 + clip(CircleShape) 修圆头像方波纹
-                                            SdkMonogram(
-                                                hit.ruleId, hit.name,
-                                                Modifier
-                                                    .clip(androidx.compose.foundation.shape.CircleShape)
-                                                    .clickable { onOpenSheet(hit) }
-                                                    .padding(8.dp)
-                                            )
-                                        }
-                                        val rest = app.matchedSdks.size - 10
-                                        if (rest > 0) {
-                                            Text(
-                                                "+$rest",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
+                    }
+                }
             }
-}
+        }
+    }
 
 }
 

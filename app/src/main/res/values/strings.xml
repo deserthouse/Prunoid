@@ -52,7 +52,8 @@
     <string name="apply_selected">应用所选 %1$d 项</string>
     <string name="apply_rules">应用规则</string>
     <string name="restore">恢复</string>
-    <string name="detail_summary">v%1$s · %2$d 个 SDK · %3$d 个已识别组件</string>
+    <plurals name="detail_summary"><item quantity="other">v%1$s · %2$d 个 SDK</item></plurals>
+    <plurals name="detail_component_count"><item quantity="other">已识别组件 %1$d 个</item></plurals>
     <string name="applied_line">已应用 %1$d 组件（%2$s）</string>
     <string name="ifw_desc">IFW：在系统框架层拦截组件启动；应用不会收到提示，也无法自行恢复（推荐）</string>
     <string name="pm_desc">pm disable：兼容性好，但 app 可能自行恢复</string>
@@ -64,7 +65,9 @@
     <string name="type_receiver">广播</string>
     <string name="type_provider">提供器</string>
     <string name="filter_all">全部</string>
-    <string name="showing_sdks">当前显示 %1$d 个 SDK</string>
+    <plurals name="showing_sdks">
+        <item quantity="other">当前显示 %1$d 个 SDK</item>
+    </plurals>
     <string name="select_all_filtered">全选筛选结果</string>
     <string name="select_none">全不选</string>
     <string name="cd_detail">详情</string>
