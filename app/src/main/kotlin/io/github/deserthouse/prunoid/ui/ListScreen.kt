@@ -44,8 +44,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,10 +85,8 @@ fun AppListScreen(
     var subMsg by remember { mutableStateOf<String?>(null) }
     // 批FF4（七审 AV05）：查询跨配置重建保留（旋转）；筛选族本就在 VM 会话态（批T8）
     var query by queryState
-    // 订阅点语义：任一源成功拉取过才亮（sources 注册表默认恒含官方源，不能作为判据）
-    val subscribed = st.sources.any { it.lastFetched.isNotBlank() }
-    // semantics{} 非组合上下文，文案先在组合期解析
-    val subDotDesc = if (subscribed) stringResource(R.string.subscribed) else stringResource(R.string.using_snapshot)
+    // 批乙 B4：标题旁的订阅状态点移走（空心点没有文字也没有图例）——规则来源的当前状态
+    // 改在设置的「规则来源」行交代
 
     SnackbarEffect(snackbar, st.message, st.msgSeq)
     SnackbarEffect(snackbar, subMsg)
@@ -132,6 +128,15 @@ fun AppListScreen(
 
     // 批V4（ME-02）：state 自根路由传入（tab 往返保持滚动位）
     val listState = listStateState
+    // 批乙：清空查询后回顶。LazyColumn 按包名作 key，查询清空时它把“当前第一个可见项”（原来的首个
+    // 命中）钉在原位，排在它前面的应用全留在视口上方，搜索栏也因为列表“已滚动”而收起——要向上滑
+    // 才回来（0.33.2 起如此，2026-12-12 用官方包对照确认）。requestScrollToItem 在下一次测量时
+    // 生效，与列表内容的变化同帧，不会先闪一帧停在原位。初值取进入本页时的查询状态：tab 往返后
+    // 本页重组，带着未清的查询回来再清空，同样要回顶。
+    val queryBlank = query.isBlank()
+    val lastQueryBlank = remember { booleanArrayOf(queryBlank) }
+    if (queryBlank && !lastQueryBlank[0]) listState.requestScrollToItem(0)
+    lastQueryBlank[0] = queryBlank
     val scope = rememberCoroutineScope()
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -183,23 +188,6 @@ fun AppListScreen(
                                         androidx.compose.foundation.shape.CircleShape
                                     )
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        // 订阅状态点（批T4）：实心=有源拉取过；空心描边=仅内置快照
-                        if (subscribed) {
-                            Box(
-                                Modifier
-                                    .size(10.dp)
-                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                    .semantics { contentDescription = subDotDesc }
-                            )
-                        } else {
-                            Box(
-                                Modifier
-                                    .size(10.dp)
-                                    .border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
-                                    .semantics { contentDescription = subDotDesc }
                             )
                         }
                     }

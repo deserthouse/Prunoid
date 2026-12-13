@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -219,7 +220,7 @@ fun SdkManageScreen(
                                     // 批U2（C05）：全量明细入口（共享 OpResultSheet）
                                     TextButton(onClick = { showResultSheet = true }) {
                                         Text(
-                                            stringResource(R.string.result_view_all, failedItems.size),
+                                            pluralStringResource(R.plurals.result_view_all, failedItems.size, failedItems.size),
                                             style = MaterialTheme.typography.labelSmall
                                         )
                                     }

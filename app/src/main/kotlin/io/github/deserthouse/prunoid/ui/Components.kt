@@ -140,12 +140,45 @@ private class DrawablePainter(private val drawable: Drawable?) : Painter() {
     }
 }
 
-/** 应用图标（[drawable] 为空时留空白位，占位尺寸由 [modifier] 决定） */
+/** 图标是否“满底色”：四角都不透明（整张方图铺满画布，没有自己的形状）。
+ *  缩到 16×16 后取四个角点——带圆角/圆形/透明留白的图标角点是透明的。 */
+private fun isFullBleedIcon(drawable: Drawable): Boolean {
+    val w = drawable.intrinsicWidth
+    val h = drawable.intrinsicHeight
+    if (w <= 0 || h <= 0) return false
+    val n = 16
+    val bmp = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    with(drawable) {
+        setBounds(0, 0, n, n)
+        draw(canvas)
+    }
+    val corners = listOf(0 to 0, n - 1 to 0, 0 to n - 1, n - 1 to n - 1)
+    return corners.all { (x, y) -> android.graphics.Color.alpha(bmp.getPixel(x, y)) >= 200 }
+}
+
+/** 应用图标（[drawable] 为空时留空白位，占位尺寸由 [modifier] 决定）。
+ *  批乙 B4：统一占位——满底色的方图在占位里内缩到 82%，四周留出与自带形状的图标相当的空白；
+ *  不裁角、不改形状（保留品牌轮廓）。此前方图贴着占位边缘，与圆形、圆角图标混排时显得更大更重。 */
 @Composable
 fun AppIconImage(drawable: Drawable?, modifier: Modifier = Modifier) {
     val painter = remember(drawable) { DrawablePainter(drawable) }
-    Image(painter = painter, contentDescription = null, modifier = modifier)
+    val fullBleed = remember(drawable) { drawable != null && isFullBleedIcon(drawable) }
+    if (fullBleed) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Image(
+                painter = painter,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(FullBleedIconScale)
+            )
+        }
+    } else {
+        Image(painter = painter, contentDescription = null, modifier = modifier)
+    }
 }
+
+/** 满底色图标在占位里的占比 */
+private const val FullBleedIconScale = 0.82f
 
 /** 规则 id → LibChecker-Rules-Bundle 矢量图标名（Apache-2.0，assets/icons/lib_icons.json，构建期生成，覆盖主流 SDK） */
 @Volatile private var libIconsCache: Map<String, String>? = null

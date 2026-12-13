@@ -293,20 +293,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ── 彩蛋（对齐 OptIcon）：tap 计数仅存内存，解锁持久化 ──
     private var aboutTapCount = 0
 
-    fun onAboutCardTapped() {
+    /** [onMessage] 接收爪印计数与解锁提示，由关于页自己的提示条显示。
+     *  此前消息发进状态通道（setMessage），而设置页不显示这个通道——点卡片时关于页毫无反馈，
+     *  退回应用列表后才在那里弹出来（0.7.0 起如此，2026-12-13 批乙上机连拍坐实）。 */
+    fun onAboutCardTapped(onMessage: (String) -> Unit) {
         if (_state.value.easter.unlocked) {
             _state.update { it.copy(easter = it.easter.copy(expanded = !it.easter.expanded)) }
             return
         }
         aboutTapCount++
         if (aboutTapCount < 7) {
-            setMessage("🐾".repeat(aboutTapCount))
+            onMessage("🐾".repeat(aboutTapCount))
             return
         }
         aboutTapCount = 0
         viewModelScope.launch {
             settings.setEasterUnlocked(true)
-            _state.update { it.copy(easter = it.easter.copy(unlocked = true, expanded = true), message = "🐺") }
+            _state.update { it.copy(easter = it.easter.copy(unlocked = true, expanded = true)) }
+            onMessage("🐺")
         }
     }
 

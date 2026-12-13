@@ -31,9 +31,15 @@ import io.github.deserthouse.prunoid.ui.operations.OperationItem
 fun FailureItemRow(item: OperationItem, modifier: Modifier = Modifier, detailMaxLines: Int = 1) {
     // 批甲 A4：原因码在这里翻译（读屏描述与可见文本同源）
     val shown = operationDetailText(item.detail)
-    val desc = item.target +
-        (shown.takeIf { it.isNotBlank() }?.let { d -> " — $d" } ?: "") +
-        "，" + stringResource(R.string.result_item_failed)
+    // 批乙：目标与结论之间的分隔符随语言走（result_item_failed_a11y）——此前写死全角逗号，
+    // 英文界面开读屏会读到中文标点
+    val targetWithReason = item.target +
+        (shown.takeIf { it.isNotBlank() }?.let { d -> " — $d" } ?: "")
+    val desc = stringResource(
+        R.string.result_item_failed_a11y,
+        targetWithReason,
+        stringResource(R.string.result_item_failed)
+    )
     Row(
         modifier.semantics { contentDescription = desc },
         verticalAlignment = if (detailMaxLines > 1) Alignment.Top else Alignment.CenterVertically,

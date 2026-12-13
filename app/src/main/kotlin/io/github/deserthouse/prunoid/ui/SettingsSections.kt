@@ -14,7 +14,10 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.Image
 import androidx.compose.animation.fadeOut
@@ -30,6 +33,8 @@ import androidx.compose.ui.res.stringResource
 import io.github.deserthouse.prunoid.R
 import io.github.deserthouse.prunoid.BuildConfig
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
@@ -139,14 +144,16 @@ internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth()) { Column(content = content) }
 }
 
-/** OptIcon 同款设置行：图标 + 标题 + 副标题 + 尾部动作 */
+/** OptIcon 同款设置行：图标 + 标题 + 副标题 + 尾部动作。
+ *  批乙 B1：[subtitle] 可空（目录里的入口行不一定有副标题），[subtitleColor] 给异常状态用（账本损坏）。 */
 @Composable
 internal fun SettingRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     subtitleMaxLines: Int = 2,
     onClick: (() -> Unit)? = null,
+    subtitleColor: Color = Color.Unspecified,
     action: @Composable (() -> Unit)? = null
 ) {
     Row(
@@ -161,13 +168,16 @@ internal fun SettingRow(
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = subtitleMaxLines,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (subtitleColor == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant
+                            else subtitleColor,
+                    maxLines = subtitleMaxLines,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         // 批R4（审计 B-3）：动作位前留水平间隙——auto 行长副标题首行曾贴住开关
         if (action != null) {
@@ -177,118 +187,213 @@ internal fun SettingRow(
     }
 }
 
+/** 合组卡片里两行之间的分隔线（批乙 B1）：缩进到文字起点（16 内边距 + 24 图标 + 16 间隙） */
 @Composable
-internal fun NotifPermCard() {
-    // F1：权限状态行。点击跳系统「应用通知」页——自动弹窗在用户点过 Don't allow 后
-    // 永不再现（MainActivity 记忆），这里是唯一的反悔通道。
+internal fun RowDivider() {
+    HorizontalDivider(Modifier.padding(start = 56.dp))
+}
+
+/** 目录入口行尾部的箭头 */
+@Composable
+internal fun Chevron() {
+    Icon(
+        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+/** 单选面板的一个选项 */
+internal class ChoiceOption(val value: String, val label: String, val supporting: String? = null, val selected: Boolean)
+
+/** 底部单选面板（批乙 B2/B3）：偏好行点开后弹出，选中即生效并关闭。整行可点、单选语义 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SingleChoiceSheet(
+    title: String,
+    options: List<ChoiceOption>,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            options.forEach { opt ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .selectable(
+                            selected = opt.selected,
+                            role = Role.RadioButton,
+                            onClick = {
+                                onSelect(opt.value)
+                                onDismiss()
+                            }
+                        )
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = opt.selected, onClick = null)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(opt.label, style = MaterialTheme.typography.bodyLarge)
+                        if (opt.supporting != null) {
+                            Text(
+                                opt.supporting,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 通知权限行：只在被拒绝时出现（批乙 B1）。点击跳系统「应用通知」页——自动弹窗在用户点过
+ *  Don't allow 后永不再现（MainActivity 记忆），这里是唯一的反悔通道。 */
+@Composable
+internal fun NotifPermRow() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val sdk33 = android.os.Build.VERSION.SDK_INT >= 33
-    var granted by remember {
-        mutableStateOf(
-            !sdk33 || androidx.core.content.ContextCompat.checkSelfPermission(
-                ctx, android.Manifest.permission.POST_NOTIFICATIONS
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        )
-    }
+    fun grantedNow() = !sdk33 || androidx.core.content.ContextCompat.checkSelfPermission(
+        ctx, android.Manifest.permission.POST_NOTIFICATIONS
+    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    var granted by remember { mutableStateOf(grantedNow()) }
     // 从系统设置返回时刷新状态（页面在组合内切换、不触发 recreate，需生命周期钩子）
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                granted = !sdk33 || androidx.core.content.ContextCompat.checkSelfPermission(
-                    ctx, android.Manifest.permission.POST_NOTIFICATIONS
-                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            }
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) granted = grantedNow()
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
-        SettingsCard {
-            SettingRow(
-                icon = Icons.Outlined.Notifications,
-                title = stringResource(R.string.notif_perm_title),
-                subtitle = when {
-                    !sdk33 -> stringResource(R.string.notif_perm_legacy)
-                    granted -> stringResource(R.string.notif_perm_granted)
-                    else -> stringResource(R.string.notif_perm_denied)
-                },
-                onClick = if (sdk33 && !granted) ({
-                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+    if (!granted) {
+        SettingRow(
+            icon = Icons.Outlined.Notifications,
+            title = stringResource(R.string.notif_perm_title),
+            subtitle = stringResource(R.string.notif_perm_denied),
+            onClick = {
+                ctx.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                         putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                    })
-                }) else null
-            ) {
-                Icon(
-                    if (granted || !sdk33) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
-                    contentDescription = null,
-                    tint = if (granted || !sdk33) MaterialTheme.colorScheme.primary
-                           else MaterialTheme.colorScheme.error
+                    }
                 )
             }
-        }
-}
-
-@Composable
-internal fun LanguageSection() {
-    // ── 语言（批I：手动覆盖，立即 recreate 生效） ──
-    SettingsSection(stringResource(R.string.lang_section)) {
-        SettingsCard {
-            Column(Modifier.padding(16.dp)) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    // 批T7：迁官方 per-app locales（AppCompatDelegate），与系统「应用语言」入口同源
-                    val cur = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().toLanguageTags()
-                    val opts = listOf("" to stringResource(R.string.lang_system), "zh-CN" to "中文", "en" to "English")
-                    opts.forEachIndexed { i, (tag, label) ->
-                        val selectedNow = if (cur.startsWith("zh")) "zh-CN" else if (cur.startsWith("en")) "en" else ""
-                        SegmentedButton(
-                            selected = selectedNow == tag,
-                            onClick = {
-                                if (selectedNow != tag) {
-                                    androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
-                                        androidx.core.os.LocaleListCompat.forLanguageTags(tag)
-                                    )
-                                }
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = i, count = opts.size)
-                        ) { Text(label) }
-                    }
-                }
-            }
+        ) {
+            Icon(
+                Icons.Outlined.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error
+            )
         }
     }
-
 }
-@Composable
-internal fun WorkModeCard(st: AppUiState, vm: AppViewModel) {
-    // ── 工作方式（批N 一级）──
-        SettingsCard {
-            Column(Modifier.padding(16.dp)) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf("root" to stringResource(R.string.wm_root), "audit" to stringResource(R.string.wm_audit)).forEachIndexed { i, (tag, label) ->
-                        SegmentedButton(
-                            selected = (st.workMode.id.name == "ROOT") == (tag == "root"),
-                            onClick = { vm.setWorkMode(tag) },
-                            shape = SegmentedButtonDefaults.itemShape(index = i, count = 2)
-                        ) { Text(label) }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                // 批R1（审计 B-6）：段选说明如实反映当前能力——配置选了 Root 但未授权时不再虚报 Full capability
-                val rootSelected = st.workMode.id.name == "ROOT"
-                val rootMissing = rootSelected && !st.rootGranted
-                Text(
-                    when {
-                        rootMissing -> stringResource(R.string.wm_root_noroot)
-                        rootSelected -> stringResource(R.string.wm_root_desc)
-                        else -> stringResource(R.string.wm_audit_desc)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (rootMissing) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
 
+/** 当前语种对应的选项值：中文系 → "zh-CN"，英文系 → "en"，其余或未设置 → ""（跟随系统）。
+ *  大小写不敏感——系统的应用语言页可能写成 zh-Hans-CN、en-US 这类带地区的标签。 */
+internal fun currentLanguageOption(tags: String): String = when {
+    tags.startsWith("zh", ignoreCase = true) -> "zh-CN"
+    tags.startsWith("en", ignoreCase = true) -> "en"
+    else -> ""
+}
+
+/** 语言行（批乙 B2）：「应用语言 · 当前值」，点开单选面板。此前是常驻的三段分段按钮，和详情页
+ *  切换正文的分段控件是同一类组件，却改的是整个应用的偏好；现在每次进设置都能扫到当前值。
+ *  语言仍走官方 per-app locales（批T7：AppCompatDelegate，与系统「应用语言」入口同源），
+ *  切换会重建 Activity——设置页停在语言行附近。 */
+@Composable
+internal fun LanguageRow() {
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    // 以配置对象为键：语言、字号、深浅色变化（都会重建或更新配置）后重读当前语种
+    val fromConfig = remember(config) { androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().toLanguageTags() }
+    // 只靠配置变化重读会漏一种情形：从“简体中文”切回“跟随系统”而系统语种恰是中文——界面文字不变、
+    // Activity 不重建，配置对象也不换（候选包上机实测：系统读回 []，行里仍写“简体中文”）。
+    // 所以选中后直接用选中的值；真发生配置变化时 Activity 重建，这里清空、改读系统。
+    var picked by remember { mutableStateOf<String?>(null) }
+    val curTag = currentLanguageOption(picked ?: fromConfig)
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val valueLabel = stringResource(
+        when (curTag) {
+            "zh-CN" -> R.string.lang_zh
+            "en" -> R.string.lang_en
+            else -> R.string.lang_system
+        }
+    )
+    SettingRow(
+        icon = Icons.Outlined.Translate,
+        title = stringResource(R.string.row_title_value, stringResource(R.string.lang_title), valueLabel),
+        onClick = { open = true }
+    ) { Chevron() }
+    if (open) {
+        SingleChoiceSheet(
+            title = stringResource(R.string.lang_panel_title),
+            options = listOf(
+                ChoiceOption("", stringResource(R.string.lang_system), selected = curTag == ""),
+                ChoiceOption("zh-CN", stringResource(R.string.lang_zh), selected = curTag == "zh-CN"),
+                ChoiceOption("en", stringResource(R.string.lang_en), selected = curTag == "en")
+            ),
+            onSelect = { tag ->
+                if (tag != curTag) {
+                    picked = tag
+                    androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+                        androidx.core.os.LocaleListCompat.forLanguageTags(tag)
+                    )
+                }
+            },
+            onDismiss = { open = false }
+        )
+    }
+}
+
+/** 工作模式行（批乙 B3，与语言行同构）：标题带当前值，说明文字做副标题，点开单选面板 */
+@Composable
+internal fun WorkModeRow(st: AppUiState, vm: AppViewModel) {
+    val rootSelected = st.workMode.id.name == "ROOT"
+    // 批R1（审计 B-6）：说明如实反映当前能力——配置选了 Root 但未授权时不说成全能力
+    val rootMissing = rootSelected && !st.rootGranted
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    SettingRow(
+        icon = Icons.Outlined.AdminPanelSettings,
+        title = stringResource(
+            R.string.row_title_value,
+            stringResource(R.string.wm_title),
+            stringResource(if (rootSelected) R.string.wm_root else R.string.wm_audit)
+        ),
+        // 行里放短副标题，完整说明在单选面板里；未授权时的红字要读得全（含恢复路径），不截断
+        subtitle = stringResource(
+            when {
+                rootMissing -> R.string.wm_root_noroot
+                rootSelected -> R.string.wm_root_sub
+                else -> R.string.wm_audit_sub
+            }
+        ),
+        subtitleMaxLines = if (rootMissing) 4 else 2,
+        subtitleColor = if (rootMissing) MaterialTheme.colorScheme.error else Color.Unspecified,
+        onClick = { open = true }
+    ) { Chevron() }
+    if (open) {
+        SingleChoiceSheet(
+            title = stringResource(R.string.wm_panel_title),
+            options = listOf(
+                ChoiceOption("root", stringResource(R.string.wm_root), stringResource(R.string.wm_root_desc), selected = rootSelected),
+                ChoiceOption("audit", stringResource(R.string.wm_audit), stringResource(R.string.wm_audit_desc), selected = !rootSelected)
+            ),
+            onSelect = { vm.setWorkMode(it) },
+            onDismiss = { open = false }
+        )
+    }
 }
 @Composable
 internal fun EnginesCard(st: AppUiState, vm: AppViewModel) {
@@ -714,13 +819,13 @@ internal fun RecoveryCards(st: AppUiState, vm: AppViewModel, onMsg: (String) -> 
     }
 
 }
+/** 关于卡片（批乙 B1 自 AboutSection 拆出：分区标题由二级页的顶栏承担，不再与页名重复） */
 @Composable
-internal fun AboutSection(st: AppUiState, vm: AppViewModel) {
+internal fun AboutCard(st: AppUiState, vm: AppViewModel, onMessage: (String) -> Unit) {
     val ctx = LocalContext.current
     // ── 关于（对齐 OptIcon：整卡=彩蛋按钮；GitHub 行子消费点击） ──
-    SettingsSection(stringResource(R.string.sec_about)) {
     Card(
-        onClick = { vm.onAboutCardTapped() },
+        onClick = { vm.onAboutCardTapped(onMessage) },
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
@@ -728,10 +833,11 @@ internal fun AboutSection(st: AppUiState, vm: AppViewModel) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Rounded.Info,
+                    // 与设置目录里的入口行同一个图标、同一种着色（批乙 B1：从目录点进来时对得上）
+                    Icons.Outlined.Info,
                     contentDescription = null,
                     modifier = Modifier.padding(end = 12.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = MaterialTheme.colorScheme.primary
                 )
                 Column(Modifier.weight(1f)) {
                     // 批I3（OptIcon 样板）：名/版本/描述 三行结构
@@ -874,7 +980,6 @@ internal fun AboutSection(st: AppUiState, vm: AppViewModel) {
                 }
             }
         }
-    }
     }
 }
 @Composable

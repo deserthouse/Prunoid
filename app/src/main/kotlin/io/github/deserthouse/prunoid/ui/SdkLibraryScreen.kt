@@ -74,10 +74,14 @@ fun SdkLibraryScreen(
     val setLibCat: (Set<String>) -> Unit = { libCatState.value = it }
     // 批Z2（第五轮审查 R5-07）：筛选/作用域/排序/查询变化时回顶。滚动位是按索引持久化的提升态，
     // 内容变了还停在旧索引——短列表直接贴底，筛选结果看起来"只剩几条"。键不变（往返）则不动
+    val filterKey = "$tab\u0001$query\u0001${libCat.sorted().joinToString(",")}\u0001$libSortByName"
+    // 回顶要和数据换序同帧（与首页清空查询同款）：LazyColumn 按条目键保持滚动位，换序后的头一帧先停在
+    // “旧首项在新顺序里的位置”，等下面的 LaunchedEffect 再跳回顶部就晚一帧——切换排序时闪一下错位的
+    // 窗口（2026-12-13 录屏）。外提的筛选键在这里只读，仍由 LaunchedEffect 落值
+    if (libFilterKeyState.value != filterKey) listState.requestScrollToItem(0)
     androidx.compose.runtime.LaunchedEffect(tab, query, libCat, libSortByName) {
-        val key = "$tab\u0001$query\u0001${libCat.sorted().joinToString(",")}\u0001$libSortByName"
-        if (libFilterKeyState.value != key) {
-            libFilterKeyState.value = key
+        if (libFilterKeyState.value != filterKey) {
+            libFilterKeyState.value = filterKey
             listState.scrollToItem(0)
         }
     }

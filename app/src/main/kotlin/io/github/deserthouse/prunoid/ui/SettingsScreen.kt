@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 
 import androidx.compose.ui.res.stringResource
 import io.github.deserthouse.prunoid.R
@@ -22,32 +23,30 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.deserthouse.prunoid.core.engine.WorkModeId
 
 // 设置页（E3 对齐 OptIcon 版式）：SectionTitle + SettingsCard 分组结构。
 // 键值事实源在 SettingsRepository（DataStore），此处只做读写呈现。
+// 批乙 B1（2026-12-13）：首页改成目录。此前首页把导航行与配置表单铺在同一层——「执行与自动化」
+// 连着当分区标题和入口标题，往下直接是快照日期、完整源地址、应急命令全文（2026-11-30 同机对照）。
+// 现在三个分区只放入口行与当前值；规则来源表单、应急命令全文与「清除全部 IFW」的影响范围和确认、
+// 关于与致谢各在二级页（原地切换，返回键回上级——批V7 的执行页同款）。
+// 既有合同不动：恢复入口常驻首页；审计模式与未授权时入口可见，「清除全部 IFW」在二级页里置灰并说明原因。
+
+/** 二级页的名字（[SettingsScreen] 里 page 的取值；可保存，旋转与切语言后仍停在原页） */
+private const val PAGE_EXEC = "exec"
+private const val PAGE_SOURCES = "sources"
+private const val PAGE_RECOVERY = "recovery"
+private const val PAGE_ABOUT = "about"
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     val st by vm.state.collectAsState()
-    val ctx = LocalContext.current
-    val snackbar = rememberSnackbar()
-    var msg by remember { mutableStateOf<String?>(null) }
-    var msgSeq by remember { mutableStateOf(0) }
-    // 批G4：seq 参与 SnackbarEffect key——同文本连发（如两次同一失败）也能弹出（批J#4 机制此处此前漏用）
-    fun show(m: String) { msg = m; msgSeq++ }
-    // 批G4：加源失败消息内嵌对话框（不走 Snackbar——dialog window dim 层会遮住它）
-    var addSourceError by remember { mutableStateOf<String?>(null) }
-    var showAddSource by remember { mutableStateOf(false) }
-    var showBackup by remember { mutableStateOf(false) }
-    // 批V7（ME-05）：执行与自动化二级页——根页留当前值+导航行，机制全文/引擎段选/备份明细下沉
-    var showExec by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = showExec) { showExec = false }
-
-    SnackbarEffect(snackbar, msg, msgSeq)
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium) },
@@ -72,83 +71,160 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
         ) {
             Spacer(Modifier.height(4.dp))
 
-            // 批N5（F11/审查 §4-L2）：五任务组收敛——常用偏好/执行与自动化/规则数据/恢复与实验/
-            // 关于（语言与关于保持原位）；危险恢复与实验同组并强化边界语义
             SettingsSection(stringResource(R.string.sec_general)) {
-                WorkModeCard(st, vm)
-                NotifPermCard()
-            }
-
-            // 批V7（ME-05 完整分层）：执行与自动化下沉二级页——根页仅导航行+当前值
-            // （默认引擎/自动重应用）；机制全文、引擎段选、备份明细随二级页。
-            // 批T3 空组问题随之消解（导航行恒在、副标题如实呈现当前模式）。
-            SettingsSection(stringResource(R.string.sec_exec)) {
-                SettingRow(
-                    icon = Icons.Outlined.Tune,
-                    title = stringResource(R.string.sec_exec),
-                    subtitle = stringResource(
-                        R.string.exec_nav_sub,
-                        engineLabel(st.defaultEngine),
-                        if (st.autoReapply) stringResource(R.string.common_on) else stringResource(R.string.common_off)
-                    ),
-                    onClick = { showExec = true }
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                // 批乙 B2/B3：两个偏好各是一行“标题 · 当前值”，点开底部单选面板
+                SettingsCard {
+                    Column {
+                        WorkModeRow(st, vm)
+                        RowDivider()
+                        LanguageRow()
+                    }
                 }
             }
 
-            SettingsSection(stringResource(R.string.sec_sub)) {
-                SubscriptionsCard(st, vm, onShowAddSource = { showAddSource = true }, onMsg = { show(it) })
+            SettingsSection(stringResource(R.string.sec_manage)) {
+                SettingsCard {
+                    Column {
+                        val audit = st.workMode.id == WorkModeId.AUDIT
+                        SettingRow(
+                            icon = Icons.Outlined.Tune,
+                            title = stringResource(R.string.sec_exec),
+                            subtitle = if (audit) stringResource(R.string.exec_nav_sub_audit) else stringResource(
+                                R.string.exec_nav_sub,
+                                engineLabel(st.defaultEngine),
+                                if (st.autoReapply) stringResource(R.string.common_on) else stringResource(R.string.common_off)
+                            ),
+                            onClick = { page = PAGE_EXEC }
+                        ) { Chevron() }
+                        RowDivider()
+                        // 规则来源的当前状态在这里交代（批乙 B4：首页标题旁的订阅点随之移走）
+                        val fetched = st.sources.filter { it.lastFetched.isNotBlank() }
+                        SettingRow(
+                            icon = Icons.Outlined.CloudDownload,
+                            title = stringResource(R.string.nav_sources_title),
+                            subtitle = if (fetched.isEmpty()) stringResource(R.string.nav_sources_sub_snapshot)
+                                       else stringResource(
+                                           R.string.nav_sources_sub_fetched,
+                                           st.sources.size,
+                                           fmtFetched(fetched.maxOf { it.lastFetched })
+                                       ),
+                            onClick = { page = PAGE_SOURCES }
+                        ) { Chevron() }
+                        // 通知权限只在被拒绝时出现，紧挨着依赖它的自动重应用；授权后不占位
+                        NotifPermRow()
+                        RowDivider()
+                        SettingRow(
+                            icon = Icons.Outlined.Build,
+                            title = stringResource(R.string.nav_recovery_title),
+                            subtitle = when {
+                                st.ledgerCorrupted -> stringResource(R.string.nav_recovery_sub_corrupt)
+                                st.ifwTotal > 0 -> stringResource(R.string.nav_recovery_sub_ifw, st.ifwTotal)
+                                else -> stringResource(R.string.nav_recovery_sub)
+                            },
+                            subtitleColor = if (st.ledgerCorrupted) MaterialTheme.colorScheme.error
+                                            else androidx.compose.ui.graphics.Color.Unspecified,
+                            onClick = { page = PAGE_RECOVERY }
+                        ) { Chevron() }
+                    }
+                }
             }
 
-            SettingsSection(stringResource(R.string.sec_recovery_exp)) {
-                RecoveryCards(st, vm, onMsg = { show(it) })
+            // 「关于 Prunoid」单独一行，不配分区标题——排期 B1：分区标题不再与行同名
+            SettingsCard {
+                SettingRow(
+                    icon = Icons.Outlined.Info,
+                    title = stringResource(R.string.nav_about_title),
+                    subtitle = stringResource(R.string.nav_about_sub, io.github.deserthouse.prunoid.BuildConfig.VERSION_NAME),
+                    onClick = { page = PAGE_ABOUT }
+                ) { Chevron() }
             }
-
-            LanguageSection()
-
-            AboutSection(st, vm)
-
-            CreditsSection()
 
             Spacer(Modifier.height(8.dp))
         }
     }
 
-    if (showExec) {
-        SettingsExecScreen(
+    when (page) {
+        PAGE_EXEC -> SettingsExecScreen(
             vm = vm,
-            onMessage = { show(it) },
-            showBackup = showBackup,
-            onShowBackup = { showBackup = true },
-            onDismissBackup = { showBackup = false },
-            onBack = { showExec = false }
+            onBack = { page = null }
         )
-    }
 
-    if (showAddSource) {
-        AddSourceDialog(
-            onDismiss = { showAddSource = false },
-            error = addSourceError,
-            onConfirm = { name, url ->
-                // 批N3：失败不静默——成功才关
-                // 批G4：失败消息内嵌对话框（dialog window 的 dim 层压住 activity 层 Snackbar，
-                // 走 Snackbar 用户看不见——实机截图实证），错误文本直接渲染在对话框内
-                addSourceError = null
-                vm.addSource(name, url) { ok, msgText ->
-                    if (ok) {
-                        show(msgText)
-                        showAddSource = false
-                    } else {
-                        addSourceError = msgText
+        PAGE_SOURCES -> SettingsSubPage(stringResource(R.string.nav_sources_title), onBack = { page = null }) { onMessage ->
+            var showAddSource by rememberSaveable { mutableStateOf(false) }
+            var addSourceError by remember { mutableStateOf<String?>(null) }
+            SubscriptionsCard(st, vm, onShowAddSource = { showAddSource = true }, onMsg = onMessage)
+            if (showAddSource) {
+                AddSourceDialog(
+                    onDismiss = { showAddSource = false },
+                    error = addSourceError,
+                    onConfirm = { name, url ->
+                        // 批N3：失败不静默——成功才关
+                        // 批G4：失败消息内嵌对话框（dialog window 的 dim 层压住 activity 层 Snackbar，
+                        // 走 Snackbar 用户看不见——实机截图实证），错误文本直接渲染在对话框内
+                        addSourceError = null
+                        vm.addSource(name, url) { ok, msgText ->
+                            if (ok) {
+                                onMessage(msgText)
+                                showAddSource = false
+                            } else {
+                                addSourceError = msgText
+                            }
+                        }
                     }
-                }
+                )
             }
-        )
+        }
+
+        PAGE_RECOVERY -> SettingsSubPage(stringResource(R.string.nav_recovery_title), onBack = { page = null }) { onMessage ->
+            RecoveryCards(st, vm, onMsg = onMessage)
+        }
+
+        PAGE_ABOUT -> SettingsSubPage(stringResource(R.string.nav_about_title), onBack = { page = null }) { onMessage ->
+            AboutCard(st, vm, onMessage)
+            CreditsSection()
+        }
+    }
+}
+
+/** 二级页的公共外壳：自己的顶栏与 Snackbar——根页被本页盖住，根页的 Snackbar 在这里看不见。
+ *  [content] 拿到 onMessage，用来在本页报结果。 */
+@Composable
+private fun SettingsSubPage(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable ColumnScope.(onMessage: (String) -> Unit) -> Unit
+) {
+    val snackbar = rememberSnackbar()
+    var msg by remember { mutableStateOf<String?>(null) }
+    var msgSeq by remember { mutableStateOf(0) }
+    SnackbarEffect(snackbar, msg, msgSeq)
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            TopAppBar(
+                title = { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            )
+        }
+    ) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
+            Spacer(Modifier.height(4.dp))
+            content { m -> msg = m; msgSeq++ }
+            Spacer(Modifier.height(8.dp))
+        }
     }
 }
 
@@ -462,54 +538,26 @@ fun AddSourceDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit, 
 /** 批V7（ME-05）：执行与自动化二级页——EnginesCard/AutomationBackupCard 自根页下沉；
  *  机制全文、引擎段选与备份明细在此层，根页保留导航行+当前值摘要。 */
 @Composable
-fun SettingsExecScreen(
-    vm: AppViewModel,
-    onMessage: (String) -> Unit,
-    showBackup: Boolean,
-    onShowBackup: () -> Unit,
-    onDismissBackup: () -> Unit,
-    onBack: () -> Unit
-) {
-    val st by vm.state.collectAsState()
-    val snackbar = rememberSnackbar()
-    // 批V7：备份操作消息在本层 Snackbar 呈现（根页被本页覆盖，根页 snackbar 不可见）；
-    // msgSeq 计数保证同文本连发也能重弹
-    var subMsg by remember { mutableStateOf<String?>(null) }
-    var subMsgSeq by remember { mutableStateOf(0) }
-    val onSubMsg: (String) -> Unit = { subMsg = it; subMsgSeq++ }
-    SnackbarEffect(snackbar, subMsg, subMsgSeq)
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.sec_exec), style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-            )
-        }
-    ) { padding ->
-        Column(
-            Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-            Spacer(Modifier.height(4.dp))
-            SettingsSection(stringResource(R.string.sec_exec)) {
-                EnginesCard(st, vm)
-                AutomationBackupCard(st, vm, onShowBackup = onShowBackup)
+private fun SettingsExecScreen(vm: AppViewModel, onBack: () -> Unit) {
+    SettingsSubPage(stringResource(R.string.sec_exec), onBack = onBack) { onMessage ->
+        val st by vm.state.collectAsState()
+        var showBackup by rememberSaveable { mutableStateOf(false) }
+        if (st.workMode.id.name == "ROOT") {
+            EnginesCard(st, vm)
+            AutomationBackupCard(st, vm, onShowBackup = { showBackup = true })
+        } else {
+            // 审计模式下这两张卡不渲染（批N 的既有条件）——留一句说明，页面不至于只有一个标题
+            SettingsCard {
+                Text(
+                    stringResource(R.string.exec_audit_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp)
+                )
             }
-            Spacer(Modifier.height(8.dp))
         }
-    }
-    if (showBackup) {
-        BackupDialog(vm = vm, onMessage = onSubMsg, onDismiss = onDismissBackup)
+        if (showBackup) {
+            BackupDialog(vm = vm, onMessage = onMessage, onDismiss = { showBackup = false })
+        }
     }
 }

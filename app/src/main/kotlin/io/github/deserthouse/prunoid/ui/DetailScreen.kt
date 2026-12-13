@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -265,7 +266,7 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                                         // 批U2（C05）：截断改全量明细入口（共享 OpResultSheet）
                                         TextButton(onClick = { showResultSheet = true }) {
                                             Text(
-                                                stringResource(R.string.result_view_all, fails.size),
+                                                pluralStringResource(R.plurals.result_view_all, fails.size, fails.size),
                                                 style = MaterialTheme.typography.labelSmall
                                             )
                                         }
