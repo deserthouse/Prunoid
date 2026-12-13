@@ -2,7 +2,14 @@ package io.github.deserthouse.prunoid.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -39,6 +46,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -107,6 +115,25 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
     // （真实包属性判定在引擎执行层 isBlockedTarget，此处 UI 同步收紧——"警告后可操作"路线废除）
     val framework = DisableEngine.isForbidden(app.packageName)
     val systemWarn = app.isSystem && !framework
+    // 批丙 C2：底栏显示什么。常驻的只有系统只读横幅、结果卡与“只读/未授权”的原因提示；
+    // 已选计数、引擎入口、应用按钮随勾选出现（正在执行时也留着：恢复操作期间勾选已清空，
+    // 进度指示在应用按钮上）；“恢复”在本工具有记录时保留。都没有时整栏收起、不占高度
+    val ops by vm.opCenter.operations.collectAsState()
+    val lastOp = ops.lastOrNull { it.target == app.packageName }
+    val hasRecord = appliedEntry != null
+    val showApply = selected.isNotEmpty() || st.busy
+    val noteRoot = !framework && !st.rootGranted
+    val noteAudit = !framework && !systemWarn && !st.workMode.capabilities.disablePerApp
+    val barShown = framework || systemWarn || unmatchedSelCount > 0 || lastOp != null || showApply || hasRecord
+        || noteRoot || noteAudit
+    // 批丙 C2：最近一次勾选的行。底栏因这次勾选长高时，这一行如果被新长出来的部分盖住，
+    // 列表跟着滚一点，刚选的行始终留在视口里（滚到列表底部再勾选时尤其如此）；
+    // 取消勾选后解除，之后的高度变化不再牵动列表
+    var pinnedRuleId by remember(app.packageName) { mutableStateOf<String?>(null) }
+    fun toggle(ruleId: String, on: Boolean) {
+        selected = if (on) selected + ruleId else selected - ruleId
+        pinnedRuleId = if (on) ruleId else null
+    }
 
     val versionName = remember(app.packageName) {
         runCatching {
@@ -172,269 +199,307 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
         },
         bottomBar = {
             // 批T5：组件视图无选择控件，操作栏不显示（Apply 作用对象不明）
-            // 批M2（F09）：消费系统导航栏 insets——按钮/只读原因行此前贴入手势区
+            // 批M2（F09）：导航栏避让——按钮/只读原因行此前贴入手势区
             //（ListScreen/SdkLibraryScreen 同款先例；app 为 edge-to-edge）
-            if (detailTab == 0) Surface(tonalElevation = 2.dp, modifier = Modifier.navigationBarsPadding()) {
-                Column(Modifier.fillMaxWidth()) {
-                    if (framework) {
-                        // 框架/核心层：安全层硬拦截，永不可操作
-                        Text(
-                            stringResource(R.string.framework_banner),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                    } else if (systemWarn) {
-                        // 批X1（审查 R03）：系统预装包一律硬拦（原"警告后可操作"路线废除）；横幅复用共享组件
-                        WarnBanner(stringResource(R.string.sys_block_banner), Modifier.fillMaxWidth(), horizontalPadding = 16.dp)
-                    }
-                    if (unmatchedSelCount > 0) {
-                        // 批E1：未识别勾选进行中——SDK 操作栏让位，防误触另一套操作
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
+            // 批丙 C2：执行区随选择出现。常驻的只有系统只读横幅、结果卡和“只读/未授权”的原因提示；
+            // 已选计数、引擎入口、应用按钮在有勾选（或正在执行）时才出现，“恢复”在本工具有记录时保留。
+            // 没有任何可显示的内容时整栏收起、不占高度——此前底栏没勾选时也常驻，横屏下约占 148dp，
+            // 首屏一条 SDK 行都放不下。整栏带纵向过渡；栏内的高度变化走尺寸过渡，应用按钮另有横向过渡
+            if (detailTab == 0) Surface(tonalElevation = 2.dp) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = barShown,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    // 导航栏避让放在过渡内容里：跟着内容一起长出来，收起后不留一条空的色带
+                    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                        if (framework) {
+                            // 框架/核心层：安全层硬拦截，永不可操作
                             Text(
-                                stringResource(R.string.unmatched_pending_hint),
+                                stringResource(R.string.framework_banner),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    } else Column(Modifier.fillMaxWidth()) {
-                        // 批FF-B2（方案B S2）：结果卡——操作结果归属操作本身（AA7：离开不抹去、
-                        // 失败项可持续查看、APPLY 可重试）；重试走同一 VM 提交路径（单一执行入口）
-                        val ops by vm.opCenter.operations.collectAsState()
-                        ops.lastOrNull { it.target == app.packageName }?.let { op ->
-                            // 批U2（C05）+批X5（M19）：折叠态/明细底表声明唯一化于 let 顶层
-                            //（展开头在 Column 内、明细底表触发在 let 层——两作用域共用一份状态；
-                            //  原 Column 内重复声明遮蔽外层=底表永不触发的真重复，已删）
-                            var resultOpen by remember { mutableStateOf(false) }
-                            var showResultSheet by remember { mutableStateOf(false) }
-                            val (color, icon) = when (op.outcome) {
-                                OperationOutcome.SUCCESS ->
-                                    MaterialTheme.colorScheme.primary to Icons.Outlined.CheckCircle
-                                OperationOutcome.PARTIAL ->
-                                    // 批I2（F6）：结果状态色独立——PARTIAL 改 secondary，不再复用 tertiary 数据强调色
-                                    MaterialTheme.colorScheme.secondary to Icons.Outlined.WarningAmber
-                                OperationOutcome.FAILED ->
-                                    MaterialTheme.colorScheme.error to Icons.Outlined.ErrorOutline
-                                OperationOutcome.UNVERIFIED ->
-                                    MaterialTheme.colorScheme.onSurfaceVariant to Icons.Outlined.HelpOutline
-                            }
-                            Surface(
-                                color = if (op.outcome == OperationOutcome.FAILED) MaterialTheme.colorScheme.errorContainer
-                                else MaterialTheme.colorScheme.surfaceVariant,
-                                // 批I2（F5）：FAILED 配对 onErrorContainer（M3 容器配对规范）
-                                contentColor = if (op.outcome == OperationOutcome.FAILED) MaterialTheme.colorScheme.onErrorContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                shape = MaterialTheme.shapes.extraSmall,
+                                color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    // 批I2（F7）：结果卡内容变化平滑过渡（M3E 状态呈现）
-                                    .animateContentSize(MotionTokens.fastSize)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        } else if (systemWarn) {
+                            // 批X1（审查 R03）：系统预装包一律硬拦（原"警告后可操作"路线废除）；横幅复用共享组件
+                            WarnBanner(stringResource(R.string.sys_block_banner), Modifier.fillMaxWidth(), horizontalPadding = 16.dp)
+                        }
+                        if (unmatchedSelCount > 0) {
+                            // 批E1：未识别勾选进行中——SDK 操作栏让位，防误触另一套操作
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
                             ) {
-                                Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                    // 批U2（C04/C05）：底栏高度预算——结果卡默认折叠为单行状态
-                                    // （失败明细与重试收进展开区，固定区不再随失败数量无限增高）；
-                                    // 逐项全量明细走共享 OpResultSheet（原 take(3) 截断）
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clip(MaterialTheme.shapes.small)
-                                            .clickable { resultOpen = !resultOpen },
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = color)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            // 批甲 A3：标题行文案统一出自 OperationText.kt（与明细底表同源）
-                                            operationTitle(op),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = color,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Icon(
-                                            Icons.Outlined.ExpandMore,
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .graphicsLayer { rotationZ = if (resultOpen) 180f else 0f }
-                                        )
-                                    }
-                                    androidx.compose.animation.AnimatedVisibility(visible = resultOpen) {
-                                        Column {
-                                    val fails = op.items.filter { !it.ok }
-                                    fails.take(3).forEach { f ->
-                                        // 批V2（ME-03）：共享失败行构件（HH3 矢量图标方案收编为共享件）
-                                        FailureItemRow(f)
-                                    }
-                                    if (fails.size > 3) {
-                                        // 批U2（C05）：截断改全量明细入口（共享 OpResultSheet）
-                                        TextButton(onClick = { showResultSheet = true }) {
+                                Text(
+                                    stringResource(R.string.unmatched_pending_hint),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        } else Column(Modifier.fillMaxWidth().animateContentSize(MotionTokens.fastSize)) {
+                            // 批丙 C2：执行区随勾选出现或收起时，这一栏的高度变化走 150ms 的尺寸过渡（与结果卡同一个令牌）
+                            // 批FF-B2（方案B S2）：结果卡——操作结果归属操作本身（AA7：离开不抹去、
+                            // 失败项可持续查看、APPLY 可重试）；重试走同一 VM 提交路径（单一执行入口）
+                            lastOp?.let { op ->
+                                // 批U2（C05）+批X5（M19）：折叠态/明细底表声明唯一化于 let 顶层
+                                //（展开头在 Column 内、明细底表触发在 let 层——两作用域共用一份状态；
+                                //  原 Column 内重复声明遮蔽外层=底表永不触发的真重复，已删）
+                                var resultOpen by remember { mutableStateOf(false) }
+                                var showResultSheet by remember { mutableStateOf(false) }
+                                val (color, icon) = when (op.outcome) {
+                                    OperationOutcome.SUCCESS ->
+                                        MaterialTheme.colorScheme.primary to Icons.Outlined.CheckCircle
+                                    OperationOutcome.PARTIAL ->
+                                        // 批I2（F6）：结果状态色独立——PARTIAL 改 secondary，不再复用 tertiary 数据强调色
+                                        MaterialTheme.colorScheme.secondary to Icons.Outlined.WarningAmber
+                                    OperationOutcome.FAILED ->
+                                        MaterialTheme.colorScheme.error to Icons.Outlined.ErrorOutline
+                                    OperationOutcome.UNVERIFIED ->
+                                        MaterialTheme.colorScheme.onSurfaceVariant to Icons.Outlined.HelpOutline
+                                }
+                                Surface(
+                                    color = if (op.outcome == OperationOutcome.FAILED) MaterialTheme.colorScheme.errorContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                    // 批I2（F5）：FAILED 配对 onErrorContainer（M3 容器配对规范）
+                                    contentColor = if (op.outcome == OperationOutcome.FAILED) MaterialTheme.colorScheme.onErrorContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    shape = MaterialTheme.shapes.extraSmall,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                        // 批I2（F7）：结果卡内容变化平滑过渡（M3E 状态呈现）
+                                        .animateContentSize(MotionTokens.fastSize)
+                                ) {
+                                    Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                        // 批U2（C04/C05）：底栏高度预算——结果卡默认折叠为单行状态
+                                        // （失败明细与重试收进展开区，固定区不再随失败数量无限增高）；
+                                        // 逐项全量明细走共享 OpResultSheet（原 take(3) 截断）
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(MaterialTheme.shapes.small)
+                                                .clickable { resultOpen = !resultOpen },
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = color)
+                                            Spacer(Modifier.width(6.dp))
                                             Text(
-                                                pluralStringResource(R.plurals.result_view_all, fails.size, fails.size),
-                                                style = MaterialTheme.typography.labelSmall
+                                                // 批甲 A3：标题行文案统一出自 OperationText.kt（与明细底表同源）
+                                                operationTitle(op),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = color,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Icon(
+                                                Icons.Outlined.ExpandMore,
+                                                contentDescription = null,
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .graphicsLayer { rotationZ = if (resultOpen) 180f else 0f }
+                                            )
+                                        }
+                                        androidx.compose.animation.AnimatedVisibility(visible = resultOpen) {
+                                            Column {
+                                        val fails = op.items.filter { !it.ok }
+                                        fails.take(3).forEach { f ->
+                                            // 批V2（ME-03）：共享失败行构件（HH3 矢量图标方案收编为共享件）
+                                            FailureItemRow(f)
+                                        }
+                                        if (fails.size > 3) {
+                                            // 批U2（C05）：截断改全量明细入口（共享 OpResultSheet）
+                                            TextButton(onClick = { showResultSheet = true }) {
+                                                Text(
+                                                    pluralStringResource(R.plurals.result_view_all, fails.size, fails.size),
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        }
+                                        if (op.kind == OperationKind.APPLY && op.retryRuleIds.isNotEmpty()) {
+                                            TextButton(
+                                                // 重试=恢复当时的提交集并走确认框（单次确认裁决保持，参数可见）
+                                                onClick = {
+                                                    selected = op.retryRuleIds
+                                                    showApplyConfirm = true
+                                                },
+                                                enabled = !st.busy && st.workMode.capabilities.disablePerApp && st.rootGranted
+                                            ) { Text(stringResource(R.string.result_retry)) }
+                                        }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (showResultSheet) {
+                                    // 批U2（C05）：全量明细底表
+                                    OpResultSheet(op = op) { showResultSheet = false }
+                                }
+                            }
+                            // 批丙 C2：已选计数与引擎入口只在有勾选（或正在执行）时出现。这里用条件渲染，
+                            // 长出来与收回去的高度变化交给外层栏的尺寸过渡。它和下面的“应用按钮行”、三条原因提示
+                            // 是同级：零选择而本工具有记录、或处于只读/未授权状态时，下面几块必须还在。
+                            //（2026-12-14 上机抓出过这里少一个收尾括号、把下面几块括了进去的缺陷：括号总数仍平衡、
+                            // 编译照过，有勾选时都在、零选择时整组消失。守卫测试按括号深度盯着这一条）
+                            if (showApply) {
+                                Column {
+                                    // 批AA7（M3E 评审 E11）：选择计数随勾选持续可见——滚动后仍知道选了什么；
+                                    // M=当前引擎实际支持组件数（IFW 剔除 provider/native，与 Y2 记账口径同源）
+                                    if (selected.isNotEmpty()) {
+                                        Text(
+                                            stringResource(R.string.sel_count_line, selHits.size, effSelComponents.size),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                        )
+                                        // 批FF-B1②（方案B S1）：规则库刷新后草稿过期——提示重审，不自动改选
+                                        if (draftStale) {
+                                            Text(
+                                                stringResource(R.string.draft_stale),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp)
                                             )
                                         }
                                     }
-                                    if (op.kind == OperationKind.APPLY && op.retryRuleIds.isNotEmpty()) {
-                                        TextButton(
-                                            // 重试=恢复当时的提交集并走确认框（单次确认裁决保持，参数可见）
-                                            onClick = {
-                                                selected = op.retryRuleIds
-                                                showApplyConfirm = true
-                                            },
-                                            enabled = !st.busy && st.workMode.capabilities.disablePerApp && st.rootGranted
-                                        ) { Text(stringResource(R.string.result_retry)) }
-                                    }
+                                    // 批R1（V02）：引擎=提交计划区的低一级入口——当前引擎可见可改，
+                                    // 机制说明随菜单按需展开（原列表内全宽段选已移除）
+                                    var engineMenuOpen by remember { mutableStateOf(false) }
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.engine_entry_label),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Box {
+                                            TextButton(
+                                                onClick = { engineMenuOpen = true },
+                                                enabled = !st.busy,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(engineLabel(st.engine), style = MaterialTheme.typography.labelLarge)
+                                                Icon(
+                                                    Icons.Outlined.ExpandMore,
+                                                    contentDescription = stringResource(R.string.cd_engine_select),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            DropdownMenu(expanded = engineMenuOpen, onDismissRequest = { engineMenuOpen = false }) {
+                                                Engine.entries.forEach { e ->
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Column(Modifier.padding(vertical = 4.dp)) {
+                                                                Text(engineLabel(e), style = MaterialTheme.typography.labelLarge)
+                                                                Text(
+                                                                    stringResource(if (e == Engine.IFW) R.string.ifw_desc else R.string.pm_desc),
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
+                                                        },
+                                                        onClick = {
+                                                            vm.selectEngine(e)
+                                                            engineMenuOpen = false
+                                                        },
+                                                        enabled = !st.busy
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
-                            if (showResultSheet) {
-                                // 批U2（C05）：全量明细底表
-                                OpResultSheet(op = op) { showResultSheet = false }
+                            // 批丙 C2：“恢复”在本工具有记录时一直在；应用按钮随勾选出现，
+                            // 与“恢复”并排时各占一半。二者都没有时这一行不占高度
+                            if (showApply || hasRecord) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                                ) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = showApply,
+                                        enter = expandHorizontally() + fadeIn(),
+                                        exit = shrinkHorizontally() + fadeOut()
+                                    ) {
+                                        // 横向展开默认从右缘长出：按钮贴着并排的“恢复”出现，“恢复”随之让出位置
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth(if (hasRecord) 0.5f else 1f)
+                                                .padding(end = if (hasRecord) 12.dp else 0.dp)
+                                        ) {
+                                            Button(
+                                                onClick = { showApplyConfirm = true },
+                                                enabled = !framework && !systemWarn && !st.busy && selected.isNotEmpty()
+                                                    && effSelComponents.isNotEmpty()
+                                                    && st.workMode.capabilities.disablePerApp && st.rootGranted,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                if (st.busy) {
+                                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                                    Spacer(Modifier.width(8.dp))
+                                                }
+                                                Text(if (selected.isNotEmpty()) stringResource(R.string.apply_selected, selected.size) else stringResource(R.string.apply_rules))
+                                            }
+                                        }
+                                    }
+                                    if (hasRecord) {
+                                        OutlinedButton(
+                                            // 批D1：全量回滚补确认
+                                            onClick = { showRestoreConfirm = true },
+                                            enabled = !framework && !systemWarn && !st.busy
+                                                && st.workMode.capabilities.disablePerApp && st.rootGranted,
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text(stringResource(R.string.restore)) }
+                                    }
+                                }
                             }
-                        }
-                        // 批AA7（M3E 评审 E11）：选择计数随勾选持续可见——滚动后仍知道选了什么；
-                        // M=当前引擎实际支持组件数（IFW 剔除 provider/native，与 Y2 记账口径同源）
-                        if (selected.isNotEmpty()) {
-                            Text(
-                                stringResource(R.string.sel_count_line, selHits.size, effSelComponents.size),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                            )
-                            // 批FF-B1②（方案B S1）：规则库刷新后草稿过期——提示重审，不自动改选
-                            if (draftStale) {
+                            // 批R1（审计 B-1）：禁用态必须给原因——零反馈死按钮是走查最高优先缺陷
+                            if (!framework && !st.rootGranted) {
                                 Text(
-                                    stringResource(R.string.draft_stale),
+                                    stringResource(R.string.apply_need_root),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp)
+                                        .padding(bottom = 10.dp)
                                 )
                             }
-                        }
-                        // 批R1（V02）：引擎=提交计划区的低一级入口——当前引擎可见可改，
-                        // 机制说明随菜单按需展开（原列表内全宽段选已移除）
-                        var engineMenuOpen by remember { mutableStateOf(false) }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                stringResource(R.string.engine_entry_label),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Box {
-                                TextButton(
-                                    onClick = { engineMenuOpen = true },
-                                    enabled = !st.busy,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                ) {
-                                    Text(engineLabel(st.engine), style = MaterialTheme.typography.labelLarge)
-                                    Icon(
-                                        Icons.Outlined.ExpandMore,
-                                        contentDescription = stringResource(R.string.cd_engine_select),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                DropdownMenu(expanded = engineMenuOpen, onDismissRequest = { engineMenuOpen = false }) {
-                                    Engine.entries.forEach { e ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Column(Modifier.padding(vertical = 4.dp)) {
-                                                    Text(engineLabel(e), style = MaterialTheme.typography.labelLarge)
-                                                    Text(
-                                                        stringResource(if (e == Engine.IFW) R.string.ifw_desc else R.string.pm_desc),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            },
-                                            onClick = {
-                                                vm.selectEngine(e)
-                                                engineMenuOpen = false
-                                            },
-                                            enabled = !st.busy
-                                        )
-                                    }
-                                }
+                            // 批FF3（七审 AV07）：已选但当前引擎无有效目标——说明原因，不邀请确认空操作
+                            if (!framework && !systemWarn && selected.isNotEmpty() && effSelComponents.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.apply_zero_targets, st.engine.name),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = 10.dp)
+                                )
                             }
-                        }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Button(
-                                onClick = { showApplyConfirm = true },
-                                enabled = !framework && !systemWarn && !st.busy && selected.isNotEmpty()
-                                    && effSelComponents.isNotEmpty()
-                                    && st.workMode.capabilities.disablePerApp && st.rootGranted,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                if (st.busy) {
-                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                                Text(if (selected.isNotEmpty()) stringResource(R.string.apply_selected, selected.size) else stringResource(R.string.apply_rules))
+                            // 批FF4（七审 U01）：只审计模式下禁用不可用的就地原因
+                            if (!framework && !systemWarn && !st.workMode.capabilities.disablePerApp) {
+                                Text(
+                                    stringResource(R.string.apply_audit_only),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = 10.dp)
+                                )
                             }
-                            OutlinedButton(
-                                // 批D1：全量回滚补确认
-                                onClick = { showRestoreConfirm = true },
-                                enabled = !framework && !systemWarn && !st.busy && appliedEntry != null
-                                    && st.workMode.capabilities.disablePerApp && st.rootGranted,
-                                modifier = Modifier.weight(1f)
-                            ) { Text(stringResource(R.string.restore)) }
-                        }
-                        // 批R1（审计 B-1）：禁用态必须给原因——零反馈死按钮是走查最高优先缺陷
-                        if (!framework && !st.rootGranted) {
-                            Text(
-                                stringResource(R.string.apply_need_root),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .padding(bottom = 10.dp)
-                            )
-                        }
-                        // 批FF3（七审 AV07）：已选但当前引擎无有效目标——说明原因，不邀请确认空操作
-                        if (!framework && !systemWarn && selected.isNotEmpty() && effSelComponents.isEmpty()) {
-                            Text(
-                                stringResource(R.string.apply_zero_targets, st.engine.name),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .padding(bottom = 10.dp)
-                            )
-                        }
-                        // 批FF4（七审 U01）：只审计模式下禁用不可用的就地原因
-                        if (!framework && !systemWarn && !st.workMode.capabilities.disablePerApp) {
-                            Text(
-                                stringResource(R.string.apply_audit_only),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .padding(bottom = 10.dp)
-                            )
                         }
                     }
                 }
@@ -460,11 +525,30 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
             }.sortedBy { it.first }
         }
         val detailListState = rememberLazyListState()
+        // 批丙 C2：底栏高度变了（执行区长出来或收回去）之后，刚勾选的那一行如果落到了视口之外，
+        // 跟着滚回来。底栏的过渡是一帧一帧改变高度的，这里每一帧都查一次；只在这一行确实被遮住时
+        // 才滚——屏幕中部的行勾选时列表不动。viewportEndOffset 就是列表组件的底边（含底部内边距）
+        val barBottom = padding.calculateBottomPadding()
+        val density = LocalDensity.current
+        LaunchedEffect(barBottom, pinnedRuleId, selected) {
+            val id = pinnedRuleId ?: return@LaunchedEffect
+            if (id !in selected) return@LaunchedEffect
+            val info = detailListState.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.key == id } ?: return@LaunchedEffect
+            val limit = info.viewportEndOffset - with(density) { 8.dp.roundToPx() }
+            val overflow = item.offset + item.size - limit
+            if (overflow > 0) detailListState.scrollBy(overflow.toFloat())
+        }
         // 批丙 C1：条目之间不再统一留 12dp——SDK 行要连成一张表，间距由各块自己给
+        // 批丙 C2：底栏收起时列表自己避让导航栏（底栏在的时候由它避让）
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(
             Modifier.padding(padding).fillMaxSize(),
             state = detailListState,
-            contentPadding = PaddingValues(16.dp)
+            contentPadding = PaddingValues(
+                start = 16.dp, top = 16.dp, end = 16.dp,
+                bottom = 16.dp + if (barShown) 0.dp else navBarBottom
+            )
         ) {
             item(key = "header") {
                 // 批R1（V02）：头部卡去重压缩——应用名归顶栏（原卡内 titleMedium 与顶栏重复）
@@ -679,6 +763,8 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                 //（头像 32dp + 徽标行 24dp + 上下各 6dp；勾选框 48dp 的触区仍在行内）：常规屏首屏
                 // 放得下 6 条完整的 SDK 行（原 4 条），360dp·1.3 倍字体·深色下 4 条（原 2 条）。
                 // 行高不随选中变化（只换背景）：勾选与取消时，同一行的视口位置不跳。
+                // 批丙 C2 之后有一处例外：底栏随勾选长高时，贴着屏幕底部的行会被带着往上滚一点，
+                // 好留在视口里（见 pinnedRuleId）；其余的行不动。
                 // 最后一行下面不画线（列表末尾不留悬空的分隔线）。
                 val nextChecked = visibleSdks.getOrNull(index + 1)?.ruleId in selected
                 val lastRow = index == visibleSdks.lastIndex
@@ -694,9 +780,7 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                             .background(
                                 if (checked) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
                             )
-                            .clickable(enabled = !st.busy) {
-                                selected = if (checked) selected - hit.ruleId else selected + hit.ruleId
-                            }
+                            .clickable(enabled = !st.busy) { toggle(hit.ruleId, !checked) }
                             .padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -716,9 +800,7 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                         // 硬编码 start50 形成双轨道）；Checkbox/Info 固定前后列，整行选择语义不变
                         Checkbox(
                             checked = checked,
-                            onCheckedChange = { on ->
-                                if (!st.busy) selected = if (on) selected + hit.ruleId else selected - hit.ruleId
-                            },
+                            onCheckedChange = { on -> if (!st.busy) toggle(hit.ruleId, on) },
                             enabled = !st.busy
                         )
                         Column(Modifier.weight(1f)) {
@@ -794,9 +876,7 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
             vm = vm,
             appliedEntry = appliedEntry,
             checked = hit.ruleId in selected,
-            onToggle = { on ->
-                selected = if (on) selected + hit.ruleId else selected - hit.ruleId
-            },
+            onToggle = { on -> toggle(hit.ruleId, on) },
             onDismiss = { sheetFor = null }
         )
     }
@@ -864,7 +944,8 @@ private fun DetailHeaderCard(
 ) {
     // 批AA1（M3E 评审 E01）：技术元数据（Target/Min/体积/时间/快捷头像）折叠——
     // 首屏让位给"对象+识别范围+当前状态"，选择任务优先
-    var techOpen by remember { mutableStateOf(false) }
+    // 批丙：展开状态随页面重建保留（切深色、切宽度后不收回）
+    var techOpen by rememberSaveable(app.packageName) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) {
         // 批R1（V02）：头部卡去重压缩——应用名归顶栏（原卡内 titleMedium 与顶栏重复），
         // 图标 52→40dp、内边距 16→12dp；保留两项有标签事实（现场禁用/本工具管理）

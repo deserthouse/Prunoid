@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 批丙（0.35.0）C1 的守卫：详情页静态压缩。每条都对应一项完成判据或一份保留合同——改回去时这里必须先红。 */
+/** 批丙（0.35.0）的守卫：C1 详情页静态压缩、C2 执行区随选择出现。每条都对应一项完成判据或一份保留合同——改回去时这里必须先红。 */
 class DetailCompactGuardTest {
 
     private fun kotlin(rel: String): String =
@@ -75,9 +75,70 @@ class DetailCompactGuardTest {
     fun `详情页的查询与筛选随页面重建保留`() {
         val text = kotlin("ui/DetailScreen.kt")
         // toolsOpen 也要保留：查询词留着而工具条收起，列表就被一个看不见的查询词筛着
-        for (name in listOf("catFilter", "detailTab", "compTypeFilter", "sdkQuery", "compQuery", "toolsOpen")) {
+        for (name in listOf("catFilter", "detailTab", "compTypeFilter", "sdkQuery", "compQuery", "toolsOpen", "techOpen")) {
             assertTrue("$name 必须是 rememberSaveable", Regex("var $name by rememberSaveable\\(app\\.packageName\\)").containsMatchIn(text))
         }
+    }
+
+    @Test
+    fun `底栏的执行区随选择出现而结果与原因常驻`() {
+        val text = kotlin("ui/DetailScreen.kt")
+        val bar = text.substring(text.indexOf("bottomBar = {"), text.indexOf(") { padding ->"))
+        // 整栏随“有没有可显示的内容”出现与收起；没有任何内容时不占高度
+        assertEquals("整栏只有一个过渡开关 barShown", 1, Regex("visible = barShown,").findAll(bar).count())
+        // 执行区挂在 showApply 上的只有应用按钮这一处过渡；计数与引擎行用条件渲染，高度变化交给外层栏的尺寸过渡
+        assertEquals("showApply 的过渡只有应用按钮一处", 1, Regex("visible = showApply,").findAll(bar).count())
+        assertTrue("计数与引擎行是条件渲染", "if (showApply) {" in bar)
+        assertTrue("高度变化走外层栏的尺寸过渡", "else Column(Modifier.fillMaxWidth().animateContentSize(MotionTokens.fastSize)) {" in bar)
+        val result = bar.indexOf("lastOp?.let { op ->")
+        val applyCount = bar.indexOf("if (showApply) {")
+        val applyButton = bar.indexOf("visible = showApply,")
+        val restore = bar.indexOf("if (hasRecord) {")
+        val noteRoot = bar.indexOf("R.string.apply_need_root")
+        val noteZero = bar.indexOf("R.string.apply_zero_targets")
+        val noteAudit = bar.indexOf("R.string.apply_audit_only")
+        // 顺序即结构：结果卡 → 执行区 → 恢复按钮 → 三条原因提示（都在执行区之外，常驻）
+        assertTrue("结果卡在执行区之前", result in 0 until applyCount)
+        assertTrue("应用按钮在计数与引擎行之后",
+            applyCount < applyButton && applyButton < restore && restore < noteRoot && noteRoot < noteZero && noteZero < noteAudit)
+        assertTrue("恢复按钮只在本工具有记录时出现", "if (hasRecord) {" in bar)
+        // 进行中也留着执行区（恢复操作期间勾选已清空，进度指示在应用按钮上）
+        assertTrue("showApply = 勾选或进行中", "val showApply = selected.isNotEmpty() || st.busy" in text)
+        assertTrue("横屏下那个常驻底栏的来源已去掉", "modifier = Modifier.navigationBarsPadding())" !in bar)
+        // 应用按钮随选择出现后才找得到：勾选入口统一走 toggle，记下最近勾选的行
+        assertTrue("整行点击", ".clickable(enabled = !st.busy) { toggle(hit.ruleId, !checked) }" in text)
+        assertTrue("勾选框", "onCheckedChange = { on -> if (!st.busy) toggle(hit.ruleId, on) }," in text)
+        assertTrue("档案卡里的开关", "onToggle = { on -> toggle(hit.ruleId, on) }," in text)
+        assertFalse("三处入口不再直接改 selected", "selected = if (checked) selected - hit.ruleId else selected + hit.ruleId" in text)
+        // 刚选的行被长高的底栏盖住时跟着滚：底栏高度（Scaffold 的底部 padding）每变一次查一次
+        assertTrue("LaunchedEffect(barBottom, pinnedRuleId, selected) {" in text && "detailListState.scrollBy(overflow.toFloat())" in text)
+        // 底栏收起时列表自己避让导航栏
+        assertTrue("bottom = 16.dp + if (barShown) 0.dp else navBarBottom" in text)
+    }
+
+    @Test
+    fun `底栏的恢复行与原因提示和执行区同级而不是它的子项`() {
+        val text = kotlin("ui/DetailScreen.kt")
+        val bar = text.substring(text.indexOf("bottomBar = {"), text.indexOf(") { padding ->"))
+        // 2026-12-14 上机抓出：if (showApply) 少一个收尾括号，“恢复”那一行与三条原因提示被括了进去——
+        // 有勾选时都在、零选择时整组消失（有记录却没有“恢复”，审计与未授权没有原因提示）。
+        // 括号总数平衡，编译照过，按字符串写的断言也拦不住；这里按括号深度盯层级
+        val marks = listOf(
+            "lastOp?.let { op ->", "if (showApply) {", "if (showApply || hasRecord) {",
+            "if (!framework && !st.rootGranted) {",
+            "if (!framework && !systemWarn && selected.isNotEmpty() && effSelComponents.isEmpty()) {",
+            "if (!framework && !systemWarn && !st.workMode.capabilities.disablePerApp) {",
+        )
+        var depth = 0
+        val seen = mutableListOf<Pair<String, Int>>()
+        for (line in bar.lines()) {
+            val code = line.substringBefore("//")
+            marks.firstOrNull { line.trim().startsWith(it) }?.let { seen += it to depth }
+            depth += code.count { it == '{' } - code.count { it == '}' }
+        }
+        assertEquals("底栏这段的括号配平", 0, depth)
+        assertEquals("六处各出现一次、顺序如上", marks, seen.map { it.first })
+        assertEquals("结果卡、执行区、应用按钮行与原因提示是同级", 1, seen.map { it.second }.toSet().size)
     }
 
     @Test
