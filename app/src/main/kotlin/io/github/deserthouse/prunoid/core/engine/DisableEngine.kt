@@ -14,8 +14,23 @@ import java.util.Locale
 // IFW XML 生成（纯函数，便于单测）——格式经 Blocker MIT 源码对照验证：
 // <activity block="true" log="true"><component-filter name="pkg/cls"/></activity>
 // provider 不受 IFW 支持，跳过
+// 0.35.1（批丁 D6c）：系统的意图防火墙只认 activity / service / broadcast 三种规则标签，别的标签
+// 整个规则块被直接跳过（Android 16 源码 IntentFirewall.readRules）。接收器要写在 <broadcast> 下——
+// 此前写成 <receiver>，IFW 引擎下“已禁用”的接收器从来没有真正被拦过（界面按文件内容计数，看不出来）。
 object IfwXmlBuilder {
-    /** 解析现有 IFW XML → tag -> component-filter 全名集合（批L#13：XmlPullParser 正式解析，防正则误吞畸形文件） */
+    /** 规则标签 → 组件类型（parse 的键） */
+    private val TYPE_FOR_TAG = mapOf("activity" to "activity", "service" to "service", "receiver" to "receiver", "broadcast" to "receiver")
+
+    /** 组件类型 → 规则标签；null = IFW 不支持（provider、native 等） */
+    fun tagName(type: String): String? = when (type) {
+        "activity" -> "activity"
+        "service" -> "service"
+        "receiver" -> "broadcast"
+        else -> null
+    }
+
+    /** 解析现有 IFW XML → 组件类型 → component-filter 全名集合（批L#13：XmlPullParser 正式解析，防正则误吞畸形文件）。
+     *  旧的 <receiver> 标签与系统认的 <broadcast> 都归到 "receiver"（0.35.1） */
     fun parse(xml: String): Map<String, MutableSet<String>> {
         val out = linkedMapOf<String, MutableSet<String>>()
         if (xml.isBlank()) return out
@@ -30,7 +45,7 @@ object IfwXmlBuilder {
                 when (event) {
                     org.xmlpull.v1.XmlPullParser.START_TAG -> {
                         when (parser.name) {
-                            "activity", "service", "receiver" -> currentTag = parser.name
+                            "activity", "service", "receiver", "broadcast" -> currentTag = TYPE_FOR_TAG[parser.name]
                             "component-filter" -> {
                                 val name = parser.getAttributeValue(null, "name")
                                 if (!name.isNullOrBlank() && currentTag != null) {
@@ -40,7 +55,7 @@ object IfwXmlBuilder {
                         }
                     }
                     org.xmlpull.v1.XmlPullParser.END_TAG -> {
-                        if (parser.name in setOf("activity", "service", "receiver")) currentTag = null
+                        if (parser.name in TYPE_FOR_TAG.keys) currentTag = null
                     }
                 }
                 event = parser.next()
@@ -51,15 +66,15 @@ object IfwXmlBuilder {
         return out
     }
 
-    /** 由 tag->filters 重建 XML；空则 null。
+    /** 由 组件类型→filters 重建 XML；空则 null。
      *  批Y2（架构评审 C1/C3 加固）：IFW 仅认 activity/service/receiver——非法键（如
      *  账本污染产生的类名伪标签、native/provider 漏网）在构建边界丢弃，防畸形 XML */
     fun buildByTag(byTag: Map<String, Set<String>>): String? {
-        val allowed = setOf("activity", "service", "receiver")
         fun xmlEscape(v: String): String = v
             .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
-        val groups = byTag.mapNotNull { (tag, comps) ->
-            if (tag !in allowed || comps.isEmpty()) return@mapNotNull null
+        val groups = byTag.mapNotNull { (type, comps) ->
+            val tag = tagName(type) ?: return@mapNotNull null
+            if (comps.isEmpty()) return@mapNotNull null
             "  <$tag block=\"true\" log=\"true\">\n" +
                 comps.sorted().joinToString("\n") { "    <component-filter name=\"${xmlEscape(it)}\" />" } +
                 "\n  </$tag>"
@@ -74,12 +89,8 @@ object IfwXmlBuilder {
 
     fun build(byType: Map<String, List<String>>): String? {
         val groups = byType.mapNotNull { (type, comps) ->
-            if (comps.isEmpty() || type == "provider") return@mapNotNull null
-            val tag = when (type) {
-                "service" -> "service"
-                "receiver" -> "receiver"
-                else -> "activity"
-            }
+            val tag = tagName(type) ?: return@mapNotNull null
+            if (comps.isEmpty()) return@mapNotNull null
             "  <$tag block=\"true\" log=\"true\">\n" +
                 comps.joinToString("\n") { "    <component-filter name=\"$it\" />" } +
                 "\n  </$tag>"
@@ -198,14 +209,23 @@ class DisableEngine(
     }
 
     // ── 批G：读现场——IFW 文件 + pm 停用状态的实际内容（展示层以现场为准，记账只喂恢复） ──
-    /** 单次合并 shell 读取多个包的现场禁用集；返回 包名→被禁组件类名集合，及全库 IFW component-filter 总条数 */
-    suspend fun readLiveDisabled(pkgs: List<String>): Pair<Map<String, Set<String>>, Int> = withContext(Dispatchers.IO) {
-        if (pkgs.isEmpty()) return@withContext emptyMap<String, Set<String>>() to 0
+    /** 单次合并 shell 读取多个包的现场禁用集；返回 包名→被禁组件类名集合，及全库 IFW component-filter 总条数。
+     *  没读到的包按空集、没读到总数按 0（展示层的宽容口径）；写后回读用 [readLiveDisabledStrict]。 */
+    suspend fun readLiveDisabled(pkgs: List<String>): Pair<Map<String, Set<String>>, Int> {
+        val r = readLiveDisabledStrict(pkgs)
+        return r.pkgs.mapValues { it.value ?: emptySet() } to (r.total ?: 0)
+    }
+
+    /** 0.35.1（批丁 D3 / 外部审查 PR03）：严格版现场读——逐包区分“读到（含空集）”与“没读到”（null），
+     *  IFW 总数同理。写后回读据此不拿空集或旧值冒充核实结果。 */
+    data class LiveRead(val pkgs: Map<String, Set<String>?>, val total: Int?)
+
+    suspend fun readLiveDisabledStrict(pkgs: List<String>): LiveRead = withContext(Dispatchers.IO) {
+        if (pkgs.isEmpty()) return@withContext LiveRead(emptyMap(), null)
         val script = buildReadLiveScript(pkgs)
-        val out = Shell.cmd(script).exec().out
+        val out = Shell.cmd(script).exec().out.filterNotNull()
         android.util.Log.d("PrunoidLive", "pkgs=" + pkgs.size + " outLines=" + out.size + " scriptHead=" + script.take(120))
         val live = HashMap<String, MutableSet<String>>()
-        var total = 0
         var cur: String? = null
         for (line in out) {
             when {
@@ -217,20 +237,26 @@ class DisableEngine(
                 cur != null -> {
                     // IFW xml：<component-filter name="pkg/.Cls"
                     val m = Regex("component-filter\\s+name=\"([^\"]+)\"").find(line) ?: continue
-                    live.getOrPut(cur) { mutableSetOf() }.add(m.groupValues[1].substringAfter('/'))
+                    live.getOrPut(cur!!) { mutableSetOf() }.add(m.groupValues[1].substringAfter('/'))
                 }
             }
         }
-        // ==TOTAL 行取 wc 数
-        out.lastOrNull()?.trim()?.toIntOrNull()?.let { total = it }
+        // ==TOTAL 行取 wc 数（脚本最后一条命令的输出行；没有 = 没读到）
+        val total = out.lastOrNull()?.trim()?.toIntOrNull()
         // 批X2（审查 R13）：A16 实机采样定案——dumpsys package 不输出 disabledComponents/enabledComponents 段
         // （旧 sed 解析在 A16 全盲），PM 现场改走 PackageManager API 直查（应用侧 getComponentEnabledSetting，无 shell/无格式依赖）
-        for (pkg in pkgs) {
-            val pmDisabled = readPmDisabled(pkg)
-            if (pmDisabled.isNotEmpty()) live.getOrPut(pkg) { mutableSetOf() }.addAll(pmDisabled)
+        val pm = pkgs.associateWith { runCatching { readPmDisabledInternal(it) }.getOrNull() }
+        // 每个包的分节头都会打印（文件不存在也打）；两头都没有 = 这一包没读到
+        val result = pkgs.associateWith { p ->
+            val a = live[p]
+            val b = pm[p]
+            if (a == null && b == null) null else (a ?: emptySet()) + (b ?: emptySet())
         }
-        android.util.Log.d("PrunoidLive", "parsed live=" + live.size + " total=" + total)
-        live.mapValues { it.value.toSet() } to total
+        android.util.Log.d(
+            "PrunoidLive",
+            "parsed live=" + result.size + " unread=" + result.values.count { it == null } + " total=" + total,
+        )
+        LiveRead(result, total)
     }
 
     /** 批X2（审查 R13）：PM 现场直查——应用侧 getComponentEnabledSetting，无 shell/无 dumpsys 格式依赖。
@@ -482,72 +508,150 @@ class DisableEngine(
 
 
     // ── IFW 主引擎 ────────────────────────────────────────────────
+    /** 0.35.1（批丁 D1 / 外部审查 PR01）：IFW 写入回执。[requested] = 请求写入的条目数（旧返回值口径）；
+     *  [presentBefore] = 其中写入前已在规则文件里的类名——本次没有新增，归属由调用方结合账本判定
+     *  （RestoreAccounting.ifwPreExisting）。 */
+    data class IfwApplyReport(val requested: Int, val presentBefore: List<String>)
+
+    /** 0.35.1（PR01）：IFW 移除回执（类名）。[skipped] = 所在规则块带条件、不能清空其组件清单而没动的。 */
+    data class IfwRemoveReport(val removed: Set<String>, val skipped: Set<String>)
+
+    private val IFW_FILE_UNREADABLE = "ifw file unreadable"
+    private val IFW_FILE_UNRECOGNIZED = "ifw file unrecognized"
+
+    /** 写规则文件。同名文件里已有的条目保留（批P0#8 合并语义），只增补文件里还没有的。
+     *  0.35.1（PR01）：增补走无损编辑（IfwRuleFile）——别的工具写的条目不再被按本工具格式重建；
+     *  文件存在但读不出、或结构认不出时不动文件并报错。返回值 = 请求写入的条目数（不含 provider）。 */
     suspend fun applyIfw(pkg: String, byType: Map<String, List<String>>): Result<Int> =
+        applyIfwTracked(pkg, byType).map { it.requested }
+
+    suspend fun applyIfwTracked(pkg: String, byType: Map<String, List<String>>): Result<IfwApplyReport> =
         withContext(Dispatchers.IO) {
             runCatching {
                 requireValidTarget(pkg, byType.values.flatten())
                 // 批X4（审查 R09）：生产入口与 build() 对齐——provider 不受 IFW 支持且如实从计数剔除
                 val filtered = byType.filterKeys { it != "provider" }
                 require(!isBlockedTarget(context, pkg)) { "system app blocked by whitelist: $pkg" }
-                val named = filtered.mapValues { (_, comps) -> comps.map { "$pkg/$it" } }
-                // 批P0#8：合并语义——保留文件中既有 filter（含其他工具写入），叠加本次目标
-                val existing = Shell.cmd("cat ${ifwPath(pkg)} 2>/dev/null").exec().out.joinToString("\n")
-                val merged = linkedMapOf<String, MutableSet<String>>()
-                IfwXmlBuilder.parse(existing).forEach { (tag, set) -> merged.getOrPut(tag) { linkedSetOf() }.addAll(set) }
-                named.forEach { (tag, comps) -> merged.getOrPut(tag) { linkedSetOf() }.addAll(comps) }
-                val xml = IfwXmlBuilder.buildByTag(merged)
-                    ?: return@runCatching 0
-                val tmp = "${context.cacheDir.absolutePath}/ifw_$pkg.xml"
-                java.io.File(tmp).writeText(xml)
-                // 批X2（审查 R06）：同目录 .tmp + mv 原子替换；全 && 链真实传播退出码（原 "; rm -f" 会掩盖失败）。
-                // 热修 0.18.1：.tmp 名加纳秒后缀——cp/mv 链在并发写入（现由 AutoReapply 单飞互斥兜底）或
-                // 异常残留同名 .tmp 时互踩，曾表现为一方 mv 先走另一方 "ifw write failed"。
-                val stage = "${ifwPath(pkg)}.tmp.${System.nanoTime()}"
-                try {
-                    val r = Shell.cmd(
-                        "mkdir -p $IFW_DIR && cp $tmp $stage && " +
-                        "chmod 644 $stage && (restorecon $stage 2>/dev/null || true) && " +
-                        "mv $stage ${ifwPath(pkg)}"
-                    ).exec()
-                    check(r.isSuccess) { "ifw write failed: ${r.err}" }
-                } finally {
-                    java.io.File(tmp).delete()
-                    Shell.cmd("rm -f $stage").exec()
+                val requested = filtered.values.sumOf { it.size }
+                val read = readIfw(pkg)
+                val before = (read as? IfwRuleFile.Read.Content)?.text.orEmpty()
+                when {
+                    read is IfwRuleFile.Read.Unreadable -> error("$IFW_FILE_UNREADABLE: ${read.why}")
+                    before.isBlank() -> {
+                        // 批P0#8：文件不存在（或是空文件）——整文件按本工具格式生成
+                        val xml = IfwXmlBuilder.buildByTag(
+                            filtered.mapValues { (_, comps) -> comps.map { "$pkg/$it" }.toSet() }
+                        ) ?: return@runCatching IfwApplyReport(requested, emptyList())
+                        writeIfwFile(pkg, xml)
+                        IfwApplyReport(requested, emptyList())
+                    }
+                    else -> {
+                        // 旧的 <receiver> 规则块借这次写入换成系统认的 <broadcast>
+                        val (doc, migrated) = parseUpToDate(before)
+                        val present = doc.componentsOf(pkg)
+                        val add = doc.add(pkg, filtered)
+                        // 文件里已经有了的条目不重复写；一条都没新增、也没有要换名的块就不动文件
+                        if (add.names.isNotEmpty() || migrated) writeIfwFile(pkg, add.text)
+                        IfwApplyReport(requested, filtered.values.flatten().filter { it in present }.distinct())
+                    }
                 }
-                filtered.values.sumOf { it.size }
             }
         }
 
+    /** 解析规则文件；顺带把旧的 <receiver> 规则块改名成 <broadcast>。返回 (解析结果, 是否换过名) */
+    private fun parseUpToDate(text: String): Pair<IfwRuleFile.Doc, Boolean> {
+        val parsed = IfwRuleFile.parse(text) ?: error(IFW_FILE_UNRECOGNIZED)
+        if (!parsed.hasLegacyReceiverRules()) return parsed to false
+        return (IfwRuleFile.parse(parsed.migrateReceiverRules()) ?: error(IFW_FILE_UNRECOGNIZED)) to true
+    }
+
+    /** 0.35.1（批丁 D6c）：把规则目录里本工具写出的旧 <receiver> 规则块改名成系统认的 <broadcast>——应用启动时
+     *  调用一次（写锁内）。只动与本工具写出格式逐字节相同的块（0.35.0 及以前写的），其余内容一字不改；
+     *  别的工具写的 <receiver> 块不动（它们在系统上同样不生效，但不是本工具的条目）。结构认不出的文件
+     *  不碰，系统应用的规则文件不碰。返回改写的文件数。 */
+    suspend fun migrateLegacyReceiverRules(): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            // 一次 grep 找出还含 <receiver 的文件（正常情况下一个都没有，启动时只花这一条命令）
+            val files = Shell.cmd("grep -l '<receiver' $IFW_DIR/*.xml 2>/dev/null").exec().out.filterNotNull()
+                .map { it.trim().substringAfterLast('/') }
+                .filter { it.endsWith(".xml") && validPkgName(it.removeSuffix(".xml")) }
+            var n = 0
+            for (f in files) {
+                val pkg = f.removeSuffix(".xml")
+                if (isBlockedTarget(context, pkg)) continue
+                val before = (readIfw(pkg) as? IfwRuleFile.Read.Content)?.text.orEmpty()
+                if (!before.contains("<receiver")) continue
+                val doc = IfwRuleFile.parse(before) ?: continue
+                if (!doc.hasLegacyReceiverRules()) continue
+                writeIfwFile(pkg, doc.migrateReceiverRules())
+                n++
+                android.util.Log.i("SdkPruner", "ifw receiver rules migrated for $pkg")
+            }
+            n
+        }
+    }
+
+    /** 规则文件原子替换：同目录 .tmp + mv（批X2 审查 R06：全 && 链真实传播退出码）。
+     *  热修 0.18.1：.tmp 名加纳秒后缀——cp/mv 链在并发写入或异常残留同名 .tmp 时互踩。 */
+    private suspend fun writeIfwFile(pkg: String, xml: String) {
+        val tmp = "${context.cacheDir.absolutePath}/ifw_$pkg.xml"
+        java.io.File(tmp).writeText(xml)
+        val stage = "${ifwPath(pkg)}.tmp.${System.nanoTime()}"
+        try {
+            val r = Shell.cmd(
+                "mkdir -p $IFW_DIR && cp $tmp $stage && " +
+                    "chmod 644 $stage && (restorecon $stage 2>/dev/null || true) && " +
+                    "mv $stage ${ifwPath(pkg)}"
+            ).exec()
+            check(r.isSuccess) { "ifw write failed: ${r.err}" }
+        } finally {
+            java.io.File(tmp).delete()
+            Shell.cmd("rm -f $stage").exec()
+        }
+    }
+
+    /** 定向移除（[removeComponents] 为类名集）；null = 整文件删除（历史入口，现无调用方）。
+     *  0.35.1（PR01）：走无损编辑——只删这些类名对应的条目，其余条目（含别的工具写的）原文不动；
+     *  文件读不出或结构认不出时不动文件并报错，不再按解析结果重建。 */
     suspend fun removeIfw(pkg: String, removeComponents: Set<String>? = null): Result<Unit> =
+        removeIfwTracked(pkg, removeComponents).map { }
+
+    suspend fun removeIfwTracked(pkg: String, removeComponents: Set<String>?): Result<IfwRemoveReport> =
         withContext(Dispatchers.IO) {
             runCatching {
+                // 热修 0.31.1（第五轮审查 R5-02）：空集合法——removeIfw(空集) 是"定向移除零项"的
+                // 正常调用（恢复路径可达）；写入入口的空目标由各自调用方按既有语义处理
                 requireValidTarget(pkg, removeComponents.orEmpty())
                 require(!isBlockedTarget(context, pkg)) { "system app blocked by whitelist: $pkg" }
-                if (removeComponents != null) {
-                    // 批J#1：参数语义修正（二轮实测删过头的根因=形参名 keep 实为删除集导致调用方传反）。
-                    // 移除 removeComponents 的 filter，外部/其他来源的幸存
-                    val existing = Shell.cmd("cat ${ifwPath(pkg)} 2>/dev/null").exec().out.joinToString("\n")
-                    if (existing.isBlank()) return@runCatching
-                    val remove = removeComponents.map { "$pkg/$it" }.toSet()
-                    val rebuilt = IfwXmlBuilder.parse(existing).mapValues { (_, set) ->
-                        set.filterNot { it in remove }.toSet()
-                    }
-                    val xml = IfwXmlBuilder.buildByTag(rebuilt)
-                    if (xml == null) {
-                        check(Shell.cmd("rm -f ${ifwPath(pkg)}").exec().isSuccess) { "ifw remove failed" }
-                    } else {
-                        // 批X2（审查 R06）：同目录原子替换 + 结果检查
-                        val tmp = "${context.cacheDir.absolutePath}/ifw_$pkg.xml"
-                        java.io.File(tmp).writeText(xml)
-                        check(
-                            Shell.cmd("cp $tmp ${ifwPath(pkg)}.tmp && chmod 644 ${ifwPath(pkg)}.tmp && mv ${ifwPath(pkg)}.tmp ${ifwPath(pkg)}").exec().isSuccess
-                        ) { "ifw rewrite failed" }
-                        java.io.File(tmp).delete()
-                    }
-                } else {
+                if (removeComponents == null) {
                     check(Shell.cmd("rm -f ${ifwPath(pkg)}").exec().isSuccess) { "ifw remove failed" }
+                    return@runCatching IfwRemoveReport(emptySet(), emptySet())
                 }
-                Unit
+                val read = readIfw(pkg)
+                val before = (read as? IfwRuleFile.Read.Content)?.text.orEmpty()
+                var migrated = false
+                val edit = when {
+                    // 批J#1：参数语义=删除集；空集或没有文件=无事可做（旧实现空集也会把文件重写一遍）
+                    removeComponents.isEmpty() -> null
+                    read is IfwRuleFile.Read.Unreadable -> error("$IFW_FILE_UNREADABLE: ${read.why}")
+                    before.isBlank() -> null
+                    else -> {
+                        // 旧的 <receiver> 规则块借这次改写换成系统认的 <broadcast>
+                        val (doc, m) = parseUpToDate(before)
+                        migrated = m
+                        doc.remove(pkg, removeComponents)
+                    }
+                }
+                if ((edit == null || edit.removed.isEmpty()) && !migrated) {
+                    return@runCatching IfwRemoveReport(emptySet(), emptySet())
+                }
+                val xml = edit?.text
+                if (xml == null) {
+                    check(Shell.cmd("rm -f ${ifwPath(pkg)}").exec().isSuccess) { "ifw remove failed" }
+                } else {
+                    writeIfwFile(pkg, xml)
+                }
+                IfwRemoveReport(edit?.removed.orEmpty(), edit?.skipped.orEmpty())
             }
         }
 
@@ -555,30 +659,43 @@ class DisableEngine(
         Shell.cmd("test -f ${ifwPath(pkg)}").exec().isSuccess
     }
 
-    /** 0.32.1：账本写失败时的撤销支持——读出规则文件原文（不存在=空串），[rollbackIfw] 原样写回 */
+    /** 0.35.1：规则文件的写前读取——区分“不存在”“存在但读不出”“内容”三态。
+     *  此前一律 `cat … 2>/dev/null` 当空串：读不出来也当成空文件继续覆盖。内容统一以换行收尾
+     *  （IfwXmlBuilder 的尾换行契约，读侧分节依赖它）。 */
+    internal suspend fun readIfw(pkg: String): IfwRuleFile.Read = withContext(Dispatchers.IO) {
+        require(validPkgName(pkg))
+        val p = ifwPath(pkg)
+        val r = Shell.cmd(
+            "if [ -e $p ]; then echo '==PRUNOID_IFW_BEGIN'; cat $p; echo \"==PRUNOID_IFW_END:\$?\"; " +
+                "else echo '==PRUNOID_IFW_ABSENT'; fi"
+        ).exec()
+        val out = r.out.filterNotNull()
+        val absent = out.indexOfFirst { it.trim() == "==PRUNOID_IFW_ABSENT" }
+        val begin = out.indexOfFirst { it.trim() == "==PRUNOID_IFW_BEGIN" }
+        val end = out.indexOfLast { it.trim().startsWith("==PRUNOID_IFW_END:") }
+        when {
+            absent >= 0 -> IfwRuleFile.Read.Absent
+            begin < 0 || end <= begin -> IfwRuleFile.Read.Unreadable("markers missing, shell rc=${r.code}")
+            else -> {
+                val catRc = out[end].trim().substringAfter(':').trim()
+                if (catRc != "0") IfwRuleFile.Read.Unreadable("cat rc=$catRc, shell rc=${r.code}")
+                else IfwRuleFile.Read.Content(
+                    out.subList(begin + 1, end).joinToString("\n").let { if (it.isEmpty()) "" else "$it\n" }
+                )
+            }
+        }
+    }
+
+    /** 0.32.1：账本写失败时的撤销支持——读出规则文件原文（不存在或读不出=空串），[rollbackIfw] 原样写回 */
     suspend fun readIfwFile(pkg: String): String = withContext(Dispatchers.IO) {
-        Shell.cmd("cat ${ifwPath(pkg)} 2>/dev/null").exec().out.joinToString("\n")
+        (readIfw(pkg) as? IfwRuleFile.Read.Content)?.text.orEmpty()
     }
 
     /** 把规则文件恢复到 [before]（空串=恢复为"无此文件"）。只用于同一次操作内的撤销 */
     suspend fun rollbackIfw(pkg: String, before: String): Boolean = withContext(Dispatchers.IO) {
         require(validPkgName(pkg))
         if (before.isBlank()) return@withContext Shell.cmd("rm -f ${ifwPath(pkg)}").exec().isSuccess
-        val tmp = "${context.cacheDir.absolutePath}/ifw_$pkg.rb.${System.nanoTime()}"
-        runCatching {
-            java.io.File(tmp).writeText(before)
-            val stage = "${ifwPath(pkg)}.tmp.${System.nanoTime()}"
-            try {
-                Shell.cmd(
-                    "mkdir -p $IFW_DIR && cp $tmp $stage && " +
-                        "chmod 644 $stage && (restorecon $stage 2>/dev/null || true) && " +
-                        "mv $stage ${ifwPath(pkg)}"
-                ).exec().isSuccess
-            } finally {
-                java.io.File(tmp).delete()
-                Shell.cmd("rm -f $stage").exec()
-            }
-        }.getOrDefault(false)
+        runCatching { writeIfwFile(pkg, before); true }.getOrDefault(false)
     }
 
     // ── pm disable 辅引擎（app 可运行时自恢复；跨更新保留）────────

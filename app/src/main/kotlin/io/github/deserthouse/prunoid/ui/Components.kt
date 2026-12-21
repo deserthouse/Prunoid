@@ -328,6 +328,19 @@ fun SnackbarEffect(snackbar: SnackbarHostState, message: String?, seq: Any? = nu
     }
 }
 
+/** 0.35.1（批丁 D5）：只弹一次的状态消息。列表页随页签切换销毁重建，原效果会带着状态里还留着的
+ *  消息（扫描失败、对账差额）在回到首页时再弹一遍。[claim] 返回 false = 这一条已经弹过，不再弹。
+ *  领取记录在 VM，消息本身留在状态里——效果的 key 不变，弹窗不会被自己打断。 */
+@Composable
+fun SnackbarOnceEffect(snackbar: SnackbarHostState, message: String?, seq: Int, claim: (Int) -> Boolean) {
+    LaunchedEffect(message, seq) {
+        message?.takeIf { it.isNotBlank() }?.let {
+            if (!claim(seq)) return@LaunchedEffect
+            snackbar.showSnackbar(it, withDismissAction = true)
+        }
+    }
+}
+
 fun fmtTime(epochMs: Long): String = if (epochMs <= 0) "" else
     SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(epochMs))
 /** 引擎显示名（资源化，非组合上下文不可用 label） */

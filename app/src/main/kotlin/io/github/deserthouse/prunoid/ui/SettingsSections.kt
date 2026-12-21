@@ -717,7 +717,12 @@ internal fun RecoveryCards(st: AppUiState, vm: AppViewModel, onMsg: (String) -> 
     SettingsCard {
         Column(Modifier.padding(vertical = 4.dp)) {
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-            val cmd = "adb shell su 0 am broadcast -a io.github.deserthouse.prunoid.action.CLEAR_IFW --ez confirm true"
+            // 0.35.1（批丁 D6b）：Magisk 的 su 不接受 `su 0 <命令> -a …`——命令名后面的选项会被 su 当成
+            // 自己的选项（su: invalid option -- a）；`su 0 <命令>` 也只是开一个 root shell、不执行命令。
+            // 可用的写法是把整条命令作为一个字符串交给 su -c；这一行的引号在 cmd、PowerShell、Git Bash 下通用
+            val cmd = "adb shell \"su -c 'am broadcast -a io.github.deserthouse.prunoid.action.CLEAR_IFW --ez confirm true'\""
+            // 分两步的写法不依赖宿主 shell 的引号规则：先进设备 shell、输入 su 切到 root，再粘贴这一行
+            val cmdInShell = "am broadcast -a io.github.deserthouse.prunoid.action.CLEAR_IFW --ez confirm true"
             SettingRow(
                 icon = Icons.Outlined.ContentCopy,
                 title = stringResource(R.string.recovery_cmd_title),
@@ -733,6 +738,24 @@ internal fun RecoveryCards(st: AppUiState, vm: AppViewModel, onMsg: (String) -> 
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            Text(
+                stringResource(R.string.recovery_cmd_twostep),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            Text(
+                cmdInShell,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clickable {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(cmdInShell))
+                        onMsg(cmdInShell)
+                    }
             )
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

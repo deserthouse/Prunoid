@@ -10,7 +10,7 @@ import java.io.File
 class OpResultLogGuardTest {
 
     private val ops = listOf(
-        "apply", "sdk-off", "sdk-everywhere", "unmatched", "source",
+        "apply", "sdk-on", "sdk-off", "sdk-everywhere", "unmatched", "source",
         "restore-app", "restore-backup", "clear-ifw",
     )
 
@@ -24,7 +24,8 @@ class OpResultLogGuardTest {
         val text = vm()
         assertTrue("op-result format changed", "\"op-result: \$op | \$msg\"" in text)
         for (op in ops) {
-            assertTrue("op \"$op\" no longer reports", "report(\"$op\"" in text)
+            // 单 SDK 开关的开、关共用一处 report（操作名按 on 选）
+            assertTrue("op \"$op\" no longer reports", Regex("""report\([^\n]*"$op"""").containsMatchIn(text))
         }
     }
 }

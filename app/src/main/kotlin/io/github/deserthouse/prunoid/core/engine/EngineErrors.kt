@@ -10,6 +10,9 @@ enum class EngineErrorKind(val res: Int) {
     SYSTEM_BLOCKED(R.string.err_system_blocked),
     IFW_WRITE(R.string.err_ifw_write),
     IFW_REMOVE(R.string.err_ifw_remove),
+    // 0.35.1（PR01）：规则文件读不出 / 结构认不出——引擎不动文件，如实报错
+    IFW_FILE_UNREADABLE(R.string.err_ifw_unreadable),
+    IFW_FILE_UNRECOGNIZED(R.string.err_ifw_unrecognized),
     PM_COMMAND(R.string.err_pm_command),
     BACKUP_PATH(R.string.err_backup_path),
     BACKUP_UNPACK(R.string.err_backup_unpack),
@@ -33,6 +36,8 @@ enum class EngineErrorKind(val res: Int) {
             return when {
                 has("invalid package name", "invalid component name") -> INVALID_TARGET
                 has("blocked by whitelist") -> SYSTEM_BLOCKED
+                has("ifw file unreadable") -> IFW_FILE_UNREADABLE
+                has("ifw file unrecognized") -> IFW_FILE_UNRECOGNIZED
                 has("ifw write failed", "ifw rewrite failed") -> IFW_WRITE
                 has("ifw remove failed") -> IFW_REMOVE
                 has("pm disable failed", "pm disable:", "pm enable failed", "pm enable:", "components failed") -> PM_COMMAND

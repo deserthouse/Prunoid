@@ -84,4 +84,18 @@ class OperationCenterTest {
         )
         assertEquals(OperationOutcome.SUCCESS, allOk.outcome)
     }
+
+    /** 0.35.1（批丁 D3 / 外部审查 R3.4）：批量混合回滚——A 包部分成功、B 包撤销，两个条目都记失败，
+     *  但有净保留的写入。调用方不传计数时会被判成“失败”，与“已记账的包保留”相矛盾。 */
+    @Test
+    fun `混合回滚有条目失败但净写入大于零时判部分完成`() {
+        val c = OperationCenter()
+        val items = listOf(OperationItem("a", false), OperationItem("b", false))
+        val mixed = c.record(OperationKind.DISABLE_EVERYWHERE, "rule", items, "m", compWritten = 1, compFailed = 2)
+        assertEquals(OperationOutcome.PARTIAL, mixed.outcome)
+        assertEquals(1, mixed.compWritten)
+        assertEquals(2, mixed.compFailed)
+        val none = c.record(OperationKind.DISABLE_EVERYWHERE, "rule", items, "m", compWritten = 0, compFailed = 2)
+        assertEquals(OperationOutcome.FAILED, none.outcome)
+    }
 }

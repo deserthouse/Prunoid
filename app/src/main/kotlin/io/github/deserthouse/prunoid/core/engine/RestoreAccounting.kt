@@ -10,9 +10,10 @@ internal object RestoreAccounting {
 
     /** pm enable 逐项回执：组件 → 是否成功；缺失的回执一律按失败计 */
     data class SdkOffInput(
-        /** 本次撤掉的命中组件（IFW 规则文件改写范围） */
+        /** 本次从规则文件移除的组件——只含账本可证归属的（0.35.1 / PR01：调用方先与 ifwOwned 取交，
+         *  没有记录的现场条目不交给引擎） */
         val removed: Collection<String>,
-        /** 账本 IFW 桶当前负责的组件 */
+        /** 账本 IFW 桶里本工具新增的组件（[ifwOwned]） */
         val ifwOwned: Set<String>,
         /** 账本 PM 桶负责、且非外部预存的组件（本次 pm enable 的目标） */
         val pmTargets: Collection<String>,
@@ -55,6 +56,23 @@ internal object RestoreAccounting {
     /** 本次操作新造成的禁用 = 执行成功集里、写前现场并未停用的组件（账本写失败时据此撤销） */
     fun newlyDisabled(okComps: Collection<String>, disabledBefore: Set<String>): List<String> =
         okComps.filter { it !in disabledBefore }.distinct()
+
+    // ── 0.35.1（批丁 D1 / 外部审查 PR01）：IFW 条目的归属 ──────────────────────────
+
+    /** IFW 桶里可证由本工具新增的组件 = 记录 − 写入前已在规则文件里的（桶的 preExisting）。
+     *  本版本之前写的桶没有来源信息（IFW 桶的 preExisting 恒空）：记录即视为本工具写入——
+     *  关闭与恢复照记录移除。这是旧账本的边界，随版本说明披露。 */
+    fun ifwOwned(bucket: AppliedRulesStore.EngineChange?): Set<String> =
+        bucket?.components.orEmpty().toSet() - bucket?.preExisting.orEmpty().toSet()
+
+    /** IFW 写入前的归属判定（对齐 pmOwnership）。[presentBefore] = 引擎报告的“请求的条目里，写入前
+     *  已经在同名规则文件里的类名”；[ownedBefore] = 写入前账本 IFW 桶里本工具自己的条目——它们是本工具
+     *  早先写的，重复应用不得被记成“原有条目”而丢掉归属。返回应入账的 preExisting（类名）。 */
+    fun ifwPreExisting(presentBefore: Collection<String>, ownedBefore: Set<String>): List<String> =
+        presentBefore.distinct().filter { it !in ownedBefore }
+
+    /** 整应用恢复时 IFW 侧要移除的类名 = 桶内记录 − 写入前已有的（外部条目保持不动）。 */
+    fun ifwRestoreTargets(bucket: AppliedRulesStore.EngineChange?): Set<String> = ifwOwned(bucket)
 
     data class AppRestoreInput(
         val pmTargets: Collection<String>,

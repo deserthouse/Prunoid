@@ -16,6 +16,7 @@ import io.github.deserthouse.prunoid.ui.operations.SelectionDraft
 import io.github.deserthouse.prunoid.core.engine.Engine
 import io.github.deserthouse.prunoid.core.engine.OpCoordinator
 import io.github.deserthouse.prunoid.core.engine.RuleActionPlan
+import io.github.deserthouse.prunoid.core.engine.IfwRuleFile
 import io.github.deserthouse.prunoid.core.engine.RestoreAccounting
 import io.github.deserthouse.prunoid.core.engine.PmStateSnapshot
 import io.github.deserthouse.prunoid.core.rules.RuleRepository
@@ -132,6 +133,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 lastSourceKey = srcKey
                 rules.setSources(s.sources)
                 if (sourcesChanged && !first) { /* 变更才重扫，见下 */ }
+                // 0.35.1（批丁 D6c）：root 模式下每次进程启动做一次——把旧的 <receiver> 规则块换成系统认的
+                // <broadcast>（只读审计模式不写设备；之后切到 root 模式，下次启动或任何一次写入时再换）
+                if (first && s.workMode == "root") migrateLegacyReceiverRules()
                 _state.update { st ->
                     st.copy(
                         backupKeep = s.backupKeep,
@@ -184,6 +188,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 批H：带序号消息（同文本连发也能弹 Snackbar） */
     private fun setMessage(text: String) {
         _state.update { it.copy(message = text, msgSeq = it.msgSeq + 1) }
+    }
+
+    /** 0.35.1（批丁 D6c）：启动时把规则目录里旧的 <receiver> 规则块改名（见 DisableEngine.migrateLegacyReceiverRules）。
+     *  写锁内执行，与手动写入、自动重应用串行；失败只记日志，不影响使用。 */
+    private fun migrateLegacyReceiverRules() {
+        viewModelScope.launch {
+            runCatching {
+                OpCoordinator.write { withContext(Dispatchers.IO) { engine.migrateLegacyReceiverRules() } }
+            }.fold(
+                onSuccess = { r ->
+                    Log.i("SdkPruner", "ifw receiver-rule migration: ${r.getOrDefault(-1)} file(s) rewritten" +
+                        (r.exceptionOrNull()?.let { " (failed: ${it.message})" } ?: ""))
+                },
+                onFailure = { Log.w("SdkPruner", "ifw receiver-rule migration failed", it) },
+            )
+        }
+    }
+
+    /** 0.35.1（批丁 D5）：同一条消息只弹一次。列表页随页签切换销毁重建，此前回到首页会把状态里
+     *  还留着的消息（扫描失败、对账差额）再弹一遍。领取即记已弹；返回 false = 这一条弹过了。 */
+    private var claimedMsgSeq = -1
+    fun claimMessage(seq: Int): Boolean {
+        if (seq == claimedMsgSeq) return false
+        claimedMsgSeq = seq
+        return true
     }
 
     /** 批H：操作级 busy 包装——finally 保底清零（异常不再永久卡死全 UI） */
@@ -240,24 +269,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      *  分不清哪些是外部既有禁用，宁可报告"撤销未完成"也不贸然启用。 */
     private suspend fun ledgerFailedAndUndone(
         pkg: String, eng: Engine, ifwBefore: String, pmUndo: List<PmStateSnapshot.Action>?,
-        ruleIds: Set<String>, okText: String,
+        ruleIds: Set<String>,
     ): String {
+        var pmLeft = 0
         val undone = when (eng) {
             Engine.IFW -> engine.rollbackIfw(pkg, ifwBefore)
-            Engine.PM -> pmUndo != null && (pmUndo.isEmpty() ||
-                engine.restorePmPerItem(pkg, pmUndo).let { rc -> rc.size == pmUndo.size && rc.all { it.second } })
+            Engine.PM -> if (pmUndo == null) {
+                pmLeft = 1
+                false
+            } else {
+                val rc = engine.restorePmPerItem(pkg, pmUndo)
+                pmLeft = maxOf(1, pmUndo.size - rc.count { it.second })
+                rc.size == pmUndo.size && rc.all { it.second }
+            }
         }
-        val note = if (undone) appCtx.getString(R.string.vm_ledger_write_rolled_back)
-        else appCtx.getString(R.string.vm_ledger_rollback_incomplete)
+        val msg = ledgerUndoneText(undone, eng, pmLeft)
         Log.w("SdkPruner", "apply: ledger write failed, rollback ${if (undone) "done" else "INCOMPLETE"} engine=$eng")
         // 结果卡同步改判为失败（上面记的是引擎写入成功）
         opCenter.record(
             OperationKind.APPLY, pkg,
             listOf(OperationItem("ledger", false, if (undone) BulkPlanExecutor.ROLLED_BACK else BulkPlanExecutor.ROLLBACK_INCOMPLETE)),
-            okText + note, retryRuleIds = ruleIds,
+            msg, retryRuleIds = ruleIds,
         )
-        return okText + note
+        return msg
     }
+
+    /** 0.35.1（外部审查 PR02，证据帧 G23）：账本写失败后的终态文案。撤销成功说“未应用”；撤销不完整
+     *  点名仍受影响的对象（IFW=规则文件里的条目，pm=没能还原的组件数）。不再把说明接在
+     *  “N 条已应用”后面——那句是撤销之前的事，拼在一起让人先读到相反结论。 */
+    private fun ledgerUndoneText(undone: Boolean, eng: Engine, affected: Int): String =
+        if (undone) appCtx.getString(R.string.vm_apply_undone) else {
+            val obj = if (eng == Engine.IFW) appCtx.getString(R.string.vm_undo_object_ifw)
+            else appCtx.getString(R.string.vm_undo_object_pm, maxOf(affected, 1))
+            appCtx.getString(R.string.vm_apply_undo_incomplete, obj)
+        }
 
     /** 0.32.1：操作结果统一落一条日志——发版冒烟门禁按它断言界面提示的实际文本
      *  （Snackbar 文本不进无障碍树，截图判读不可自动化；日志是同一字符串的确定性出口） */
@@ -350,17 +395,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 // 批X2（R04）+批Q1+批T1/T2：按实际 engine 记账；只记实际成功组件集；
                 // PM 部分成功包也入账（有真实写入必须可恢复），preExisting=外部既有禁用。
-                val ownedBuckets = plan.eligible.associate { it.packageName to applied.get(it.packageName)?.pm }
+                // 0.35.1（PR01）：IFW 桶也记归属——取本引擎的桶
+                val ownedBuckets = plan.eligible.associate { it.packageName to applied.get(it.packageName)?.bucket(exec.engine.name) }
                 // 0.33.1：逐包记账；写失败的包记入 unrecorded，随后撤销它们的设备变更
                 val unrecorded = mutableListOf<BulkPlanExecutor.TargetResult>()
                 plan.eligible.zip(exec.items).forEach { (pa, res) ->
                     if (res.okComponents.isNotEmpty()) {
                         val okSet = res.okComponents.toSet()
-                        val own = if (isPm) RestoreAccounting.pmOwnership(
-                            res.okComponents,
-                            pmBefore[pa.packageName],
-                            ownedBuckets[pa.packageName]?.components.orEmpty().toSet(),
-                        ) else null
+                        var preList: List<String> = emptyList()
+                        var prevState: Map<String, String>? = null
+                        if (isPm) {
+                            RestoreAccounting.pmOwnership(
+                                res.okComponents,
+                                pmBefore[pa.packageName],
+                                ownedBuckets[pa.packageName]?.components.orEmpty().toSet(),
+                            )?.let { preList = it.preExisting; prevState = it.prevState }
+                        } else {
+                            // 0.35.1（PR01）：写前原文里已有的条目不是本次新增（本桶早已负责的除外——
+                            // 它们是本工具早先写的），恢复时不移除
+                            preList = RestoreAccounting.ifwPreExisting(
+                                IfwRuleFile.parse(ifwBefore[pa.packageName].orEmpty())?.componentsOf(pa.packageName).orEmpty(),
+                                RestoreAccounting.ifwOwned(ownedBuckets[pa.packageName]),
+                            )
+                        }
                         val err = ledgerWrite {
                             applied.recordMerge(
                                 pa.packageName, exec.engine.name,
@@ -368,8 +425,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 pa.byType.entries.flatMap { (t, cs) -> cs.map { it to t } }
                                     .filter { it.first in okSet }.toMap(),
                                 addedRuleIds = setOf(plan.ruleId),
-                                preExisting = own?.preExisting.orEmpty(),
-                                prevState = own?.prevState,
+                                preExisting = preList,
+                                prevState = prevState,
                             )
                         }
                         if (err != null) {
@@ -380,6 +437,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val bulkItems = exec.items.map { BulkPlanExecutor.resultItem(it) }
                 val recorded = exec.items.count { it.okComponents.isNotEmpty() } - unrecorded.size
+                val recordedComps = exec.items
+                    .filter { it.okComponents.isNotEmpty() && unrecorded.none { u -> u.pkg == it.pkg } }
+                    .sumOf { it.okComponents.size }
                 if (unrecorded.isNotEmpty()) {
                     // 0.33.1：未记账的包撤销本次变更，不留"设备已改、账本无记录"的孤儿规则——重试时
                     // 写前现场读分不清来源，会把它们记成"原本已禁用"，之后恢复会跳过并声称非本工具设置。
@@ -396,7 +456,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     } else appCtx.getString(
                         R.string.vm_bulk_rollback_incomplete, undo.leftover.size, undo.leftover.joinToString(", "), undo.undone
                     )) + backupSuffix(backup)
-                    publishAfterBulk(undo.leftover)
+                    // 0.35.1（PR03）：回读范围 = 实际动过的包（已记账的 + 撤销掉的 + 撤销未完成的）
+                    refreshAfterWrite(exec.touched)
                     report("sdk-everywhere", msg)
                     opCenter.record(
                         OperationKind.DISABLE_EVERYWHERE, plan.ruleId,
@@ -406,6 +467,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         },
                         msg,
                         planId = plan.planId,
+                        // 0.35.1（PR03 / R3.4）：净保留的写入数——已记账的包里实际写入的组件；
+                        // 有真实写入就不判“失败”（与普通分支同一口径）
+                        compWritten = recordedComps,
+                        compFailed = targets.sumOf { it.componentCount } - recordedComps,
                     )
                     return@withBusy ""
                 }
@@ -421,7 +486,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     return@withBusy ""
                 }
                 // 批G：批量写入后统一重读现场
-                publishAfterBulk(exec.touched)
+                refreshAfterWrite(exec.touched)
                 // 批HH1（S2）：批量结果记入 Operation——逐 app 条目（协议贯通，管理页结果行消费）
                 val doneMsg = (if (exec.ok == targets.size)
                     appCtx.getString(
@@ -449,19 +514,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 批G：批量写入后重读这些包的现场，并发布账本快照（统计/详情立即一致） */
-    private suspend fun publishAfterBulk(touched: List<String>) {
-        val live = if (touched.isEmpty()) emptyMap() else engine.readLiveDisabled(touched).first
-        _state.update {
-            it.copy(
-                applied = applied.all(),
-                ledgerCorrupted = applied.corrupted,
-                liveDisabled = it.liveDisabled + live.mapValues { e -> e.value.toSet() }
-            )
+    /** 批G：批量写入后重读这些包的现场，并发布账本快照（统计/详情立即一致）。
+     *  0.35.1（批丁 D3 / 外部审查 PR03）改为写后统一回读：账本、现场、IFW 总数一起刷新，范围是本次
+     *  实际动过的包（写入、撤销、撤销未完成的并集）。此前各写分支各刷各的——批量混合回滚只刷
+     *  撤销未完成的包（成功包停留在操作前的数字），多个分支不读 IFW 总数。现场没读到的包从
+     *  liveDisabled 里摘掉（界面按“未加载”显示），不拿旧值或空集冒充核实结果。 */
+    private suspend fun refreshAfterWrite(pkgs: Collection<String>) {
+        val touched = pkgs.distinct()
+        runCatching {
+            val live = if (touched.isEmpty()) null else engine.readLiveDisabledStrict(touched)
+            _state.update { st ->
+                st.copy(
+                    liveDisabled = if (live == null) st.liveDisabled - touched.toSet()
+                    else (st.liveDisabled - live.pkgs.keys) + live.pkgs.mapNotNull { (k, v) -> v?.let { k to it } }.toMap(),
+                    ifwTotal = live?.total ?: st.ifwTotal,
+                )
+            }
+        }.onFailure {
+            Log.w("SdkPruner", "post-write reread failed for ${touched.size} package(s)", it)
+            _state.update { st -> st.copy(liveDisabled = st.liveDisabled - touched.toSet()) }
         }
+        runCatching {
+            _state.update { it.copy(applied = applied.all(), ledgerCorrupted = applied.corrupted) }
+        }.onFailure { Log.w("SdkPruner", "post-write ledger reread failed", it) }
     }
 
-    /** 批库链修复③：per-app × 单 SDK 粒度开关（库页档案卡行开关专用） */
+    /** 批库链修复③：per-app × 单 SDK 粒度开关（库页档案卡行开关专用）。
+     *  0.35.1（批丁 D1–D3 / 外部审查 PR01、PR02）：两个方向都走与详情页常规应用同一套
+     *  “写前记录 → 执行 → 记账 → 失败撤销 → 回读 → 唯一终态”。
+     *  - 开：先留规则文件原文、按设置留备份；账本写失败就把文件写回原文，不留没有恢复记录的规则。
+     *  - 关：只动账本里可证由本工具新增的条目（RestoreAccounting.ifwOwned）——扫描命中的组件在现场
+     *    被禁用，不等于本工具写的（可能是别的工具写在同名规则文件里）；没有记录的条目不交给引擎。 */
     fun setSdkForApp(pkg: String, ruleId: String, on: Boolean, onDone: (String) -> Unit) {
         viewModelScope.launch {
             val msg = withBusy(if (on) "sdk-on" else "sdk-off", locked = true) {
@@ -472,163 +555,180 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val hit = app.matchedSdks.firstOrNull { it.ruleId == ruleId }
                     ?: return@withBusy appCtx.getString(R.string.vm_no_targets)
                 val prev = applied.get(pkg)
-                // 批FF1（七审 AV09）：off 分支的就地解释跨到共享尾段返回（恢复 N 项/外部保留 M 项）
-                var removedEff: Set<String> = emptySet()
                 if (on) {
                     // 批Y2（架构评审 C3）：native/provider 一并剔除——记账与写入同源（原记账含 provider）
                     val byType: Map<String, List<String>> = hit.componentTypes.entries
                         .groupBy({ it.value }, { it.key })
                         .filterKeys { it != "provider" && it != "native" }
                     if (byType.isEmpty()) return@withBusy appCtx.getString(R.string.vm_no_targets)
-                    val r = engine.applyIfw(pkg, byType)
-                    // 批HH1（S5）：on 成功也记 Operation（与 off 对称，结果卡可见）
-                    if (r.isSuccess) {
-                        if (ledgerWrite {
-                                applied.recordMerge(
-                                    pkg, Engine.IFW.name,
-                                    byType.values.flatten(),
-                                    byType.entries.flatMap { (t, cs) -> cs.map { it to t } }.toMap(),
-                                    addedRuleIds = setOf(ruleId)
-                                )
-                            } != null) return@withBusy ledgerFailedNote
+                    val comps = byType.values.flatten().distinct()
+                    val types = byType.entries.flatMap { (t, cs) -> cs.map { it to t } }.toMap()
+                    val backup = snapshotIfEnabled()
+                    // 写前记录：规则文件原文（撤销依据）。读不出来时引擎会拒绝写入，撤销也就无从发生
+                    val before = engine.readIfwFile(pkg)
+                    val r = engine.applyIfwTracked(pkg, byType)
+                    if (r.isFailure) {
+                        val m = failureText(r.exceptionOrNull()?.message)
                         opCenter.record(
                             OperationKind.SET_SDK_FOR_APP, pkg,
-                            byType.values.flatten().map { OperationItem(it, true, "") },
-                            appCtx.getString(R.string.vm_sdk_on_ok, byType.values.flatten().size),
+                            listOf(OperationItem("ifw-file", false, r.exceptionOrNull()?.message?.take(120) ?: OpReason.IFW_WRITE_FAILED)),
+                            m,
                         )
-                    } else return@withBusy appCtx.getString(R.string.vm_op_fail)
-                } else {
-                    // off：仅移除该 SDK 命中的组件（IFW 定向移除 + pm enable）；
-                    // 外部/其他来源 filter 幸存（removeIfw 语义批J#1 已修正）。
-                    // 批BB RV-03：共用恢复所有权推导——
-                    //   ① PM 只撤本桶实际负责且非 preExisting 的部分（仅 IFW 管理时不动 PM）；
-                    //   ② 共享命中被其他 SDK 仍引用时保留（关闭 A 不破坏 B）；
-                    //   ③ 移除的组件按桶过滤后整体替换。
-                    val removed = hit.matchedComponents.toSet()
-                    val retainedByOthers = hit.matchedComponents.filter { c ->
-                        app.matchedSdks.any { o -> o.ruleId != ruleId && o.matchedComponents.contains(c) }
-                    }.toSet()
-                    val removedEffective = removed - retainedByOthers
-                    // 批J4：共享所有权关闭——组件仍被其它 SDK 规则引用（批BB RV-03 语义②保留为
-                    // 正确行为），但 removedEff=∅ 走静默，用户视角形似开关失灵（heytap 双规则
-                    // 共罩实测）。就地点名仍引用的规则；设备侧本就无差异，不再空跑引擎与账本改写
-                    if (removedEffective.isEmpty() && removed.isNotEmpty()) {
-                        val sharers = app.matchedSdks
-                            .filter { o -> o.ruleId != ruleId && o.matchedComponents.any { it in removed } }
-                        if (sharers.isNotEmpty()) {
-                            return@withBusy appCtx.getString(
-                                R.string.sdk_off_shared, removed.size, sharers.first().name
-                            )
-                        }
+                        return@withBusy m
                     }
-                    removedEff = removedEffective
-                    val pmBucket = prev?.pm
-                    val pmTargets = removedEffective.filter { c ->
-                        pmBucket?.components?.contains(c) == true && c !in pmBucket.preExisting.toSet()
+                    // 写入前已在规则文件里的条目不是本次新增；本桶早已负责的除外（那是本工具早先写的）
+                    val pre = RestoreAccounting.ifwPreExisting(r.getOrThrow().presentBefore, RestoreAccounting.ifwOwned(prev?.ifw))
+                    val err = ledgerWrite {
+                        applied.recordMerge(pkg, Engine.IFW.name, comps, types, addedRuleIds = setOf(ruleId), preExisting = pre)
                     }
-                    // 批Y4（第五轮审查 R5-10）：失败/部分恢复按"本工具实际负责的组件"计数（与成功文案
-                    // 同口径）——原按命中组件计，把从未写入的 provider/native 也算进去（43 记成 51）
-                    val ifwOwned = prev?.ifw?.components?.toSet().orEmpty()
-                    // 批FF-B1①：pm enable 逐项执行（失败明细进 Operation）；账本语义保持原子——
-                    // 任一失败=整体失败不删账本（保留重试依据，批X2 RV 语义）
-                    // 0.33.1：按写入前状态还原（默认态回默认态、显式启用回启用；旧账本无记录=启用）
-                    val perItem = engine.restorePmPerItem(
-                        pkg, RestoreAccounting.restoreActions(pkg, pmBucket?.prevState, pmTargets)
+                    if (err != null) {
+                        // 账本写失败：规则文件写回原文（写入前没有文件 = 删掉），设备不留未记账的规则
+                        val undone = engine.rollbackIfw(pkg, before)
+                        Log.w("SdkPruner", "sdk-on: ledger write failed, rollback ${if (undone) "done" else "INCOMPLETE"}")
+                        val m = ledgerUndoneText(undone, Engine.IFW, comps.size)
+                        opCenter.record(
+                            OperationKind.SET_SDK_FOR_APP, pkg,
+                            listOf(OperationItem("ifw-file", false, if (undone) BulkPlanExecutor.ROLLED_BACK else BulkPlanExecutor.ROLLBACK_INCOMPLETE)),
+                            m,
+                        )
+                        refreshAfterWrite(listOf(pkg))
+                        return@withBusy m
+                    }
+                    // 批HH1（S5）：on 成功也记 Operation（与 off 对称，结果卡可见）；界面保持静默成功
+                    opCenter.record(
+                        OperationKind.SET_SDK_FOR_APP, pkg,
+                        comps.map { OperationItem(it, true, "") },
+                        appCtx.getString(R.string.vm_sdk_on_ok, comps.size) + backupSuffix(backup),
                     )
+                    refreshAfterWrite(listOf(pkg))
+                    return@withBusy ""
+                }
+                // off：只动账本可证归属的条目。
+                // 批BB RV-03：共用恢复所有权推导——
+                //   ① PM 只撤本桶实际负责且非 preExisting 的部分（仅 IFW 管理时不动 PM）；
+                //   ② 共享命中被其他 SDK 仍引用时保留（关闭 A 不破坏 B）；
+                //   ③ 移除的组件按桶过滤后整体替换。
+                val removed = hit.matchedComponents.toSet()
+                val retainedByOthers = hit.matchedComponents.filter { c ->
+                    app.matchedSdks.any { o -> o.ruleId != ruleId && o.matchedComponents.contains(c) }
+                }.toSet()
+                val removedEffective = removed - retainedByOthers
+                // 批J4：共享所有权关闭——组件仍被其它 SDK 规则引用（批BB RV-03 语义②保留为
+                // 正确行为），但全共享时走静默，用户视角形似开关失灵（heytap 双规则共罩实测）。
+                // 就地点名仍引用的规则；设备侧本就无差异，不再空跑引擎与账本改写
+                if (removedEffective.isEmpty() && removed.isNotEmpty()) {
+                    val sharers = app.matchedSdks
+                        .filter { o -> o.ruleId != ruleId && o.matchedComponents.any { it in removed } }
+                    if (sharers.isNotEmpty()) {
+                        return@withBusy appCtx.getString(
+                            R.string.sdk_off_shared, removed.size, sharers.first().name
+                        )
+                    }
+                }
+                val pmBucket = prev?.pm
+                val pmTargets = removedEffective.filter { c ->
+                    pmBucket?.components?.contains(c) == true && c !in pmBucket.preExisting.toSet()
+                }
+                // 0.35.1（PR01）：IFW 只把账本里可证由本工具新增的条目交给引擎
+                val ifwOwned = RestoreAccounting.ifwOwned(prev?.ifw)
+                val ifwRemove = removedEffective.filter { it in ifwOwned }
+                // 批FF-B1①：pm enable 逐项执行（失败明细进 Operation）；账本语义保持原子——
+                // 任一失败=整体失败不删账本（保留重试依据，批X2 RV 语义）
+                // 0.33.1：按写入前状态还原（默认态回默认态、显式启用回启用；旧账本无记录=启用）
+                val perItem = engine.restorePmPerItem(
+                    pkg, RestoreAccounting.restoreActions(pkg, pmBucket?.prevState, pmTargets)
+                )
+                if (perItem.isNotEmpty()) {
+                    opCenter.record(
+                        OperationKind.SET_SDK_FOR_APP, pkg,
+                        perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else OpReason.PM_RESTORE_FAILED) },
+                        "",
+                    )
+                }
+                val r2 = engine.removeIfwTracked(pkg, ifwRemove.toSet())
+                // 批W1（M01/P1）：恢复失败不再 check 崩溃（withBusy 仅 finally，check 异常
+                // 直接炸出 launch）——按实际成功集撤账，失败组件保持禁用并保留恢复依据（可重试）。
+                // 账本替换语义保持：双桶全空自动删除（修 R04-b 复活问题）。
+                // 0.32.1（第六轮审查 R6-02）：记账算术在 RestoreAccounting.sdkOff（纯函数，表驱动单测）
+                val acct = RestoreAccounting.sdkOff(
+                    RestoreAccounting.SdkOffInput(ifwRemove, ifwOwned, pmTargets, perItem, r2.isSuccess)
+                )
+                val ifwOk = r2.isSuccess
+                val ownedTargets = acct.ownedTargets
+                val restoredOwned = acct.restoredOwned
+                val failedCount = acct.failedCount
+                // 所在规则块带条件、没能移除的条目（引擎回执）
+                val conditional = r2.getOrNull()?.skipped.orEmpty()
+                val conditionalNote = if (conditional.isEmpty()) "" else
+                    appCtx.getString(R.string.sdk_off_conditional_kept, conditional.size)
+                if (acct.allFailed) {
+                    // 真全失败：账本原样保留（恢复依据不丢），终态 Operation 如实呈现
                     if (perItem.isNotEmpty()) {
                         opCenter.record(
                             OperationKind.SET_SDK_FOR_APP, pkg,
-                            perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else OpReason.PM_RESTORE_FAILED) },
-                            "",
+                            perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else OpReason.PM_RESTORE_FAILED) } +
+                                OperationItem("ifw", r2.isSuccess, if (r2.isSuccess) "" else OpReason.IFW_REMOVE_FAILED),
+                            appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size),
+                        )
+                    } else if (!r2.isSuccess) {
+                        opCenter.record(
+                            OperationKind.SET_SDK_FOR_APP, pkg,
+                            listOf(OperationItem("ifw", false, OpReason.IFW_REMOVE_FAILED)),
+                            appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size),
                         )
                     }
-                    val r2 = engine.removeIfw(pkg, removeComponents = removedEffective)
-                    // 批W1（M01/P1）：恢复失败不再 check 崩溃（withBusy 仅 finally，check 异常
-                    // 直接炸出 launch）——按实际成功集撤账，失败组件保持禁用并保留恢复依据（可重试）。
-                    // 账本替换语义保持：双桶全空自动删除（修 R04-b 复活问题）。
-                    // 0.32.1（第六轮审查 R6-02）：记账算术（批Y4 分桶记账/批Y4b 双桶重叠/批Y4 计数
-                    // 口径）移入 RestoreAccounting.sdkOff（纯函数，表驱动单测）
-                    val ifwOk = r2.isSuccess
-                    val acct = RestoreAccounting.sdkOff(
-                        RestoreAccounting.SdkOffInput(removedEffective, ifwOwned, pmTargets, perItem, ifwOk)
+                    refreshAfterWrite(listOf(pkg))
+                    return@withBusy appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size)
+                }
+                if (ledgerWrite {
+                        applied.replaceBuckets(
+                            pkg,
+                            ifw = RestoreAccounting.minusBucket(prev?.ifw, acct.ifwRestored, ruleId),
+                            pm = RestoreAccounting.minusBucket(prev?.pm, acct.pmRestored, ruleId),
+                            fallbackRuleIds = prev?.ruleIds.orEmpty() - ruleId
+                        )
+                    } != null) {
+                    refreshAfterWrite(listOf(pkg))
+                    return@withBusy ledgerFailedNote
+                }
+                if (failedCount > 0) {
+                    // 批W1：部分恢复——失败组件保持禁用并入可重试明细
+                    val failItems = perItem.filter { !it.second }.map { (c, _) ->
+                        OperationItem(c, false, OpReason.PM_RESTORE_FAILED)
+                    } + listOfNotNull(
+                        if (!ifwOk) OperationItem("ifw", false, OpReason.IFW_REMOVE_FAILED) else null
                     )
-                    val ownedTargets = acct.ownedTargets
-                    val restoredOwned = acct.restoredOwned
-                    val failedCount = acct.failedCount
-                    if (acct.allFailed) {
-                        // 真全失败：账本原样保留（恢复依据不丢），终态 Operation 如实呈现
-                        if (perItem.isNotEmpty()) {
-                            opCenter.record(
-                                OperationKind.SET_SDK_FOR_APP, pkg,
-                                perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else OpReason.PM_RESTORE_FAILED) } +
-                                    OperationItem("ifw", r2.isSuccess, if (r2.isSuccess) "" else OpReason.IFW_REMOVE_FAILED),
-                                appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size),
-                            )
-                        } else if (!r2.isSuccess) {
-                            opCenter.record(
-                                OperationKind.SET_SDK_FOR_APP, pkg,
-                                listOf(OperationItem("ifw", false, OpReason.IFW_REMOVE_FAILED)),
-                                appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size),
-                            )
-                        }
-                        return@withBusy appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size)
-                    }
-                    if (ledgerWrite {
-                            applied.replaceBuckets(
-                                pkg,
-                                ifw = RestoreAccounting.minusBucket(prev?.ifw, acct.ifwRestored, ruleId),
-                                pm = RestoreAccounting.minusBucket(prev?.pm, acct.pmRestored, ruleId),
-                                fallbackRuleIds = prev?.ruleIds.orEmpty() - ruleId
-                            )
-                        } != null) return@withBusy ledgerFailedNote
-                    if (failedCount > 0) {
-                        // 批W1：部分恢复——失败组件保持禁用并入可重试明细
-                        val failItems = perItem.filter { !it.second }.map { (c, _) ->
-                            OperationItem(c, false, OpReason.PM_RESTORE_FAILED)
-                        } + listOfNotNull(
-                            if (!ifwOk) OperationItem("ifw", false, OpReason.IFW_REMOVE_FAILED) else null
-                        )
-                        if (failItems.isNotEmpty()) {
-                            opCenter.record(
-                                OperationKind.SET_SDK_FOR_APP, pkg,
-                                failItems,
-                                appCtx.getString(R.string.sdk_off_restore_partial, restoredOwned, failedCount),
-                            )
-                        }
-                        return@withBusy appCtx.getString(
-                            R.string.sdk_off_restore_partial, restoredOwned, failedCount
+                    if (failItems.isNotEmpty()) {
+                        opCenter.record(
+                            OperationKind.SET_SDK_FOR_APP, pkg,
+                            failItems,
+                            appCtx.getString(R.string.sdk_off_restore_partial, restoredOwned, failedCount),
                         )
                     }
+                    refreshAfterWrite(listOf(pkg))
+                    return@withBusy appCtx.getString(
+                        R.string.sdk_off_restore_partial, restoredOwned, failedCount
+                    ) + conditionalNote
                 }
-                val liveAfter = engine.readLiveDisabled(listOf(pkg)).first
-                // 批FF2（七审 AV02）：写后同帧发布 applied——单 SDK 开关与批量路径同契约，
-                // 统计/详情立即一致，不再读到过期账本快照
-                _state.update {
-                    it.copy(
-                        applied = applied.all(),
-                        ledgerCorrupted = applied.corrupted,
-                        liveDisabled = liveAfter.let { l -> it.liveDisabled + (pkg to (l[pkg] ?: emptySet())) }
-                    )
+                refreshAfterWrite(listOf(pkg))
+                // 批FF1（七审 AV09）：off 的就地解释——恢复了多少本工具写入的、多少不是本工具写的或仍被
+                // 其他规则引用而保留（所有权保护不误读为开关失灵）。0.35.1：账本没有记录的现场条目
+                // 单独点名（它们可能是别的工具写在同名规则文件里的）；现场没读到时按仍在禁用提示。
+                val liveSet = _state.value.liveDisabled[pkg]
+                fun isLive(c: String) = liveSet?.any { l -> l == c || l == "$pkg/$c" } ?: true
+                val notOurs = removedEffective.count { it !in ifwOwned && it !in pmTargets && isLive(it) }
+                val keptShared = hit.matchedComponents.count { it !in removedEffective && isLive(it) }
+                when {
+                    restoredOwned == 0 && notOurs > 0 ->
+                        appCtx.getString(R.string.sdk_off_no_ownership, notOurs) + conditionalNote
+                    restoredOwned > 0 && notOurs + keptShared > 0 ->
+                        appCtx.getString(R.string.sdk_off_partial, restoredOwned, notOurs + keptShared) + conditionalNote
+                    restoredOwned > 0 -> appCtx.getString(R.string.sdk_off_full, restoredOwned) + conditionalNote
+                    else -> conditionalNote
                 }
-                // 批FF1（七审 AV09）：off 成功给就地解释——恢复多少本工具管理项、多少由外部禁用保留
-                //（所有权保护不误读为开关失灵）；计数按账本实际负责口径（批FF 复验修正：扫描命中
-                //含从未被本工具写入的 provider，不得计入"已恢复"）；on 分支保持静默成功
-                if (!on && removedEff.isNotEmpty()) {
-                    val liveSet = liveAfter[pkg] ?: emptySet()
-                    val restoredFromLedger = removedEff.count { c ->
-                        prev?.ifw?.components?.contains(c) == true || prev?.pm?.components?.contains(c) == true
-                    }
-                    val keptExternal = hit.matchedComponents.count { c ->
-                        c !in removedEff && liveSet.any { l -> l == c || l == "$pkg/$c" }
-                    }
-                    if (restoredFromLedger > 0 && keptExternal > 0) {
-                        return@withBusy appCtx.getString(R.string.sdk_off_partial, restoredFromLedger, keptExternal)
-                    }
-                    if (restoredFromLedger > 0) return@withBusy appCtx.getString(R.string.sdk_off_full, restoredFromLedger)
-                }
-                ""
             }
-            if (msg.isNotBlank()) { report("sdk-off", msg); onDone(msg) }
+            // 0.35.1：开启路径也落 op-result（与关闭对称）——账本写失败撤销后的提示靠它断言
+            if (msg.isNotBlank()) { report(if (on) "sdk-on" else "sdk-off", msg); onDone(msg) }
         }
     }
 
@@ -641,7 +741,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 批L4：禁用勾选的未识别组件（IFW 按类型分组；记 applied 供恢复）。
-     *  批Y1（架构评审 C2）：结构化回调——拒绝/失败返回 (false, msg)，仅成功 (true, msg)；UI 据此保留/清空选择 */
+     *  批Y1（架构评审 C2）：结构化回调——拒绝/失败返回 (false, msg)，仅成功 (true, msg)；UI 据此保留/清空选择。
+     *  0.35.1（批丁 D2 / 外部审查 PR02）：并入与常规应用相同的流程——留规则文件原文、按设置留备份；
+     *  账本写失败时把文件写回原文并返回失败（UI 保留勾选），不再在成功语句后面附一句失败提示。 */
     fun disableUnmatched(pkg: String, byType: Map<String, List<String>>, onDone: (Boolean, String) -> Unit) {
         viewModelScope.launch {
             val (ok, msg) = withBusy("unmatched", locked = true) {
@@ -650,35 +752,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (DisableEngine.isForbidden(pkg)) return@withBusy Pair(false, appCtx.getString(R.string.vm_forbidden))
                 // 批Y2（架构评审 C3）：IFW 不支持 provider——执行/记账/回执同源过滤
                 val eff = byType.filterKeys { it != "provider" }
-                val comps = eff.values.flatten()
+                val comps = eff.values.flatten().distinct()
                 if (comps.isEmpty()) return@withBusy Pair(false, appCtx.getString(R.string.vm_no_targets))
                 val backup = snapshotIfEnabled()
-                val r = engine.applyIfw(pkg, eff)
-                if (r.isFailure) return@withBusy Pair(false, appCtx.getString(R.string.vm_op_fail))
-                // 批E1/X2：合并语义
-                val ledgerOk = ledgerWrite {
-                    applied.recordMerge(
-                        pkg, Engine.IFW.name, comps,
-                        eff.entries.flatMap { (t, cs) -> cs.map { it to t } }.toMap()
-                    )
-                } == null
-                val liveAfter = engine.readLiveDisabled(listOf(pkg)).first
-                _state.update {
-                    it.copy(
-                        applied = applied.all(),
-                            ledgerCorrupted = applied.corrupted,
-                        liveDisabled = liveAfter.let { l -> it.liveDisabled + (pkg to (l[pkg] ?: emptySet())) }
-                    )
-                }
-                Pair(true, appCtx.getString(R.string.vm_apply_ok, "IFW", r.getOrDefault(0)) + backupSuffix(backup) +
-                    (if (ledgerOk) "" else ledgerFailedNote)).also { result ->
-                    // 批I1（F4）：未识别禁用也入结果协议（详情结果卡可见）
+                val before = engine.readIfwFile(pkg)
+                val r = engine.applyIfwTracked(pkg, eff)
+                if (r.isFailure) {
+                    val m = failureText(r.exceptionOrNull()?.message)
                     opCenter.record(
                         OperationKind.APPLY, pkg,
-                        eff.values.flatten().map { OperationItem(it, true, "") },
-                        result.second,
+                        listOf(OperationItem("ifw-file", false, r.exceptionOrNull()?.message?.take(120) ?: OpReason.IFW_WRITE_FAILED)),
+                        m,
                     )
+                    return@withBusy Pair(false, m)
                 }
+                // 批E1/X2：合并语义；0.35.1（PR01）：写入前已在规则文件里的条目记为“原有”
+                val types = eff.entries.flatMap { (t, cs) -> cs.map { it to t } }.toMap()
+                val pre = RestoreAccounting.ifwPreExisting(
+                    r.getOrThrow().presentBefore, RestoreAccounting.ifwOwned(applied.get(pkg)?.ifw),
+                )
+                val okText = appCtx.getString(R.string.vm_apply_ok, "IFW", r.getOrThrow().requested) + backupSuffix(backup)
+                val err = ledgerWrite {
+                    applied.recordMerge(pkg, Engine.IFW.name, comps, types, preExisting = pre)
+                }
+                if (err != null) {
+                    // 账本写失败：规则文件写回原文，返回失败——不留“设备已改、账本无记录”的孤儿规则
+                    Log.w("SdkPruner", "unmatched: ledger write failed: $err")
+                    val undone = engine.rollbackIfw(pkg, before)
+                    val m = ledgerUndoneText(undone, Engine.IFW, comps.size)
+                    opCenter.record(
+                        OperationKind.APPLY, pkg,
+                        listOf(OperationItem("ledger", false, if (undone) BulkPlanExecutor.ROLLED_BACK else BulkPlanExecutor.ROLLBACK_INCOMPLETE)),
+                        m,
+                    )
+                    refreshAfterWrite(listOf(pkg))
+                    return@withBusy Pair(false, m)
+                }
+                opCenter.record(
+                    OperationKind.APPLY, pkg,
+                    comps.map { OperationItem(it, true, "") },
+                    okText,
+                )
+                refreshAfterWrite(listOf(pkg))
+                Pair(true, okText)
             }
             report("unmatched", "$ok | $msg")
             onDone(ok, msg)
@@ -983,12 +1099,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(applied = withContext(Dispatchers.IO) { applied.all() }, ledgerCorrupted = applied.corrupted) }
             if (ok) {
                 // 批Y3：现场重读——IFW 已清，剩余禁用=pm 状态；IFW 总数以现读为准
-                val pkgs = _state.value.liveDisabled.keys.toList()
-                val (live, total) = withContext(Dispatchers.IO) {
-                    if (pkgs.isEmpty()) emptyMap<String, Set<String>>() to 0
-                    else engine.readLiveDisabled(pkgs).let { (m, t) -> m.mapValues { e -> e.value.toSet() } to t }
-                }
-                _state.update { it.copy(liveDisabled = it.liveDisabled + live, ifwTotal = total) }
+                refreshAfterWrite(_state.value.liveDisabled.keys.toList())
             }
             report("clear-ifw", msg)
             onDone(msg)
@@ -1036,20 +1147,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val ifwBefore = if (engineSnapshot == Engine.IFW) engine.readIfwFile(scanned.packageName) else ""
                 // 批FF-B1①（AA7）：PM 逐项执行的实际成功集——下游记账只记真实写入的组件
                 var pmOkTargets: List<String>? = null
+                // 0.35.1（PR01）：IFW 回执里“写入前已在规则文件里”的条目
+                var ifwPresentBefore: List<String> = emptyList()
                 val r = when (engineSnapshot) {
-                    Engine.IFW -> engine.applyIfw(scanned.packageName, effByType).also { r ->
+                    Engine.IFW -> engine.applyIfwTracked(scanned.packageName, effByType).also { rr ->
+                        ifwPresentBefore = rr.getOrNull()?.presentBefore.orEmpty()
                         // 批FF-B2：IFW 为文件级原子写——结果卡以单条目记录（重试参数随行）
                         // 批HH1（S1）：失败也记 FAILED Operation——结果归属操作对失败同样成立
                         opCenter.record(
                             OperationKind.APPLY, scanned.packageName,
                             listOf(
-                                if (r.isSuccess) OperationItem("ifw-file", true, "")
-                                else OperationItem("ifw-file", false, r.exceptionOrNull()?.message?.take(120) ?: OpReason.IFW_WRITE_FAILED)
+                                if (rr.isSuccess) OperationItem("ifw-file", true, "")
+                                else OperationItem("ifw-file", false, rr.exceptionOrNull()?.message?.take(120) ?: OpReason.IFW_WRITE_FAILED)
                             ),
-                            appCtx.getString(R.string.vm_apply_ok, "IFW", r.getOrDefault(0)) + backupSuffix(backup),
+                            appCtx.getString(
+                                R.string.vm_apply_ok, "IFW", rr.fold(onSuccess = { it.requested }, onFailure = { 0 }),
+                            ) + backupSuffix(backup),
                             retryRuleIds = selectedRuleIds,
                         )
-                    }
+                    }.map { it.requested }
                     // 批Z3（架构评审 A5）：写入前现场读——已禁用的组件记 preExisting（非本工具新增，恢复跳过）。
                     // 批BB RV-01：本 PM 桶已负责的组件排除在外——它们是本工具自己的写入，
                     // 重复 apply 不得把自有禁用污染成"外部既有状态"
@@ -1081,17 +1197,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 // 批X2（审查 R04/R05）：合并记账（不覆盖同包其他 SDK）+ ruleIds 身份入账
                 if (r.isFailure) return@withBusy Pair(false, appCtx.getString(R.string.vm_op_fail))
-                val okText = appCtx.getString(R.string.vm_apply_ok, engineSnapshot.name, r.getOrDefault(0))
                 if (engineSnapshot == Engine.IFW) {
+                    // 0.35.1（PR01）：写入前已在规则文件里的条目记为“原有”（本桶早已负责的除外），恢复时不移除
+                    val pre = RestoreAccounting.ifwPreExisting(
+                        ifwPresentBefore, RestoreAccounting.ifwOwned(applied.get(scanned.packageName)?.ifw),
+                    )
                     if (ledgerWrite {
                             applied.recordMerge(
                                 scanned.packageName, engineSnapshot.name, effTargets,
                                 effByType.entries.flatMap { (t, cs) -> cs.map { it to t } }.toMap(),
-                                addedRuleIds = selectedRuleIds
+                                addedRuleIds = selectedRuleIds,
+                                preExisting = pre,
                             )
                         } != null) {
                         // 0.32.1：撤销本次写入，不留"设备已改、账本无记录"的孤儿规则
-                        return@withBusy Pair(false, ledgerFailedAndUndone(scanned.packageName, Engine.IFW, ifwBefore, emptyList(), selectedRuleIds, okText))
+                        refreshAfterWrite(listOf(scanned.packageName))
+                        return@withBusy Pair(false, ledgerFailedAndUndone(scanned.packageName, Engine.IFW, ifwBefore, emptyList(), selectedRuleIds))
                     }
                 } else {
                     // 批FF-B1①：PM 记账只记实际成功集（部分失败组件不进账本=不产生虚假管理条目）
@@ -1106,18 +1227,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         } != null) {
                         // 0.32.1/0.33.1：只撤销本次新造成的禁用，各组件回到写入前状态（写前已停用的外部状态不动）
                         val undo = RestoreAccounting.rollbackActions(scanned.packageName, pmOkTargets ?: targets, pmStatesBefore)
-                        return@withBusy Pair(false, ledgerFailedAndUndone(scanned.packageName, Engine.PM, "", undo, selectedRuleIds, okText))
+                        refreshAfterWrite(listOf(scanned.packageName))
+                        return@withBusy Pair(false, ledgerFailedAndUndone(scanned.packageName, Engine.PM, "", undo, selectedRuleIds))
                     }
                 }
-                // 批G：写入后单包重读现场（展示层以现场为准）
-                val liveAfter = if (r.isSuccess) engine.readLiveDisabled(listOf(scanned.packageName)).first else null
-                _state.update {
-                    it.copy(
-                        applied = applied.all(),
-                            ledgerCorrupted = applied.corrupted,
-                        liveDisabled = liveAfter?.let { l -> it.liveDisabled + (scanned.packageName to (l[scanned.packageName] ?: emptySet())) } ?: it.liveDisabled
-                    )
-                }
+                // 批G：写入后重读现场（展示层以现场为准）；0.35.1：统一回读（账本、现场、IFW 总数）
+                refreshAfterWrite(listOf(scanned.packageName))
                 buildString {
                     append(appCtx.getString(R.string.vm_apply_ok, engineSnapshot.name, r.getOrDefault(0)))
                     append(backupSuffix(backup))
@@ -1144,11 +1259,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val entry = applied.get(scanned.packageName)
                 val ifwCh = entry?.ifw
                 val pmCh = entry?.pm
-                // 批P0#8：保留删除——只移除本工具 applied 的 filter，外部/其他来源 IFW 规则幸存
-                val r1 = if (ifwCh != null) engine.removeIfw(scanned.packageName, removeComponents = ifwCh.components.toSet())
-                else Result.success(0)
+                // 批P0#8：保留删除——只移除本工具 applied 的 filter，外部/其他来源 IFW 规则幸存。
+                // 0.35.1（PR01）：桶里记着“写入前已有”的条目（别的工具写在同名规则文件里）同样不动；
+                //  旧账本没有来源信息，记录里的条目照旧移除。没有可移除的就不碰规则文件。
+                val ifwTargets = RestoreAccounting.ifwRestoreTargets(ifwCh)
+                val r1 = if (ifwTargets.isNotEmpty()) engine.removeIfw(scanned.packageName, ifwTargets)
+                else Result.success(Unit)
                 val pmTargets = pmCh?.components?.filter { it !in pmCh.preExisting.toSet() }.orEmpty()
-                val skippedPre = (pmCh?.components?.size ?: 0) - pmTargets.size
+                // 披露口径：两个桶里写入前已有的条目数（恢复保持原状）
+                val skippedPre = (ifwCh?.preExisting?.size ?: 0) + (pmCh?.components?.size ?: 0) - pmTargets.size
                 // 批FF-B1①：pm 逐项（失败明细进 Operation）；账本原子语义保持——
                 // 任一失败=恢复失败不删账本（PN-07 保留重试依据）
                 // 0.33.1：按写入前状态还原（默认态回默认态、显式启用回启用；旧账本无记录=启用）
@@ -1164,7 +1283,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 // 批Y6（R5-17）：回执缺失按失败计——per-item 入口在校验异常时返回空表，
                 // 原逻辑把"零回执"当"零失败"，会在组件仍停用时删掉账本。
-                // 0.32.1（第六轮审查 R6-02）：算术移入 RestoreAccounting.appRestore（纯函数，表驱动单测）
+                // 0.32.1（第六轮审查 R6-02）：算术在 RestoreAccounting.appRestore（纯函数，表驱动单测）
                 val acct = RestoreAccounting.appRestore(
                     RestoreAccounting.AppRestoreInput(pmTargets, perItem, r1.isSuccess)
                 )
@@ -1174,15 +1293,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // 批X2（审查 PN-07）：失败不删恢复账本——现场仍禁用时必须保留重试依据
                 val ok = acct.ok
                 val ledgerFailed = ok && entry != null && ledgerWrite { applied.remove(scanned.packageName) } != null
-                _state.update { it.copy(applied = applied.all()) }
-                // 批G：恢复后单包重读现场——批Y6（第五轮审查 R5-12）：失败时也回读（pm 半边可能已恢复），
-                // 界面的"已禁用"计数不得滞留在操作前
-                val liveAfterR = engine.readLiveDisabled(listOf(scanned.packageName)).first
-                _state.update {
-                    it.copy(
-                        liveDisabled = liveAfterR?.let { l -> it.liveDisabled + (scanned.packageName to (l[scanned.packageName] ?: emptySet())) } ?: it.liveDisabled
-                    )
-                }
+                // 批G / 批Y6（第五轮审查 R5-12）：恢复后重读现场——失败时也回读（pm 半边可能已恢复）；
+                // 0.35.1：统一回读（账本、现场、IFW 总数）
+                refreshAfterWrite(listOf(scanned.packageName))
                 if (ok) {
                     appCtx.getString(R.string.vm_restore_ok) +
                         (if (skippedPre > 0) appCtx.getString(R.string.vm_restore_skip_pre, skippedPre) else "") +

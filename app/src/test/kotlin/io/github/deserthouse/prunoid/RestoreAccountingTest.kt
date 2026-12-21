@@ -3,6 +3,7 @@ package io.github.deserthouse.prunoid
 import io.github.deserthouse.prunoid.core.engine.AppliedRulesStore
 import io.github.deserthouse.prunoid.core.engine.RestoreAccounting
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -162,5 +163,54 @@ class RestoreAccountingTest {
     fun `pre-existing comps are dropped from the bucket once restored`() {
         val b = bucket(listOf("c1")).copy(preExisting = listOf("c1"))
         assertNull(RestoreAccounting.minusBucket(b, setOf("c1"), "sdk.a"))
+    }
+
+    // ── 0.35.1（批丁 D1 / 外部审查 PR01）：IFW 条目的归属 ──────────────────
+
+    private fun ifwBucket(comps: List<String>, pre: List<String> = emptyList()) =
+        AppliedRulesStore.EngineChange(components = comps, types = comps.associateWith { "service" }, preExisting = pre)
+
+    @Test
+    fun `ifw ownership - external only, mixed, pre-existing same name, old ledger`() {
+        // 外部独占：账本没有 IFW 桶 → 可恢复集合为空（现场的 X 不交给引擎）
+        assertTrue(RestoreAccounting.ifwOwned(null).isEmpty())
+        assertTrue(RestoreAccounting.ifwRestoreTargets(null).isEmpty())
+        // 旧账本（没有来源信息）：记录即视为本工具写入——旧行为不变，随版本说明披露
+        assertEquals(setOf("X", "Y"), RestoreAccounting.ifwOwned(ifwBucket(listOf("X", "Y"))))
+        // 混合：X 写入前已在规则文件里（别的工具写的），Y 是本工具新增 → 只恢复 Y
+        assertEquals(setOf("Y"), RestoreAccounting.ifwOwned(ifwBucket(listOf("X", "Y"), listOf("X"))))
+        assertEquals(setOf("Y"), RestoreAccounting.ifwRestoreTargets(ifwBucket(listOf("X", "Y"), listOf("X"))))
+        // 原有同名：首次应用时 X 已在文件里 → 记为原有；Y 不在 → 是本工具的
+        assertEquals(listOf("X"), RestoreAccounting.ifwPreExisting(listOf("X"), emptySet()))
+        // 重复应用：Y 这时也“已在文件里”，但本桶早已负责 → 不丢归属；X 仍是原有
+        assertEquals(listOf("X"), RestoreAccounting.ifwPreExisting(listOf("X", "Y"), setOf("Y")))
+    }
+
+    @Test
+    fun `sdk-off with ledger-proven removal leaves foreign entries alone`() {
+        // 现场命中的 X、Y 里只有 Y 有记录：调用方只把 Y 交给引擎，X 不计入恢复也不计入失败
+        val r = RestoreAccounting.sdkOff(
+            RestoreAccounting.SdkOffInput(listOf("Y"), setOf("Y"), emptyList(), emptyList(), true)
+        )
+        assertEquals(setOf("Y"), r.ownedTargets)
+        assertEquals(1, r.restoredOwned)
+        assertEquals(setOf("Y"), r.ifwRestored)
+        // 外部独占：没有可恢复的记录 → 零写入、零失败（界面点名“不是本工具写入的”）
+        val none = RestoreAccounting.sdkOff(
+            RestoreAccounting.SdkOffInput(emptyList(), emptySet(), emptyList(), emptyList(), true)
+        )
+        assertEquals(0, none.restoredOwned)
+        assertEquals(0, none.failedCount)
+        assertTrue(none.ifwRestored.isEmpty())
+        assertFalse(none.allFailed)
+    }
+
+    @Test
+    fun `turning an sdk off keeps the pre-existing entry marked as not ours`() {
+        val b = ifwBucket(listOf("X", "Y"), listOf("X")).copy(ruleIds = setOf("sdk.a"))
+        val after = RestoreAccounting.minusBucket(b, setOf("Y"), "sdk.a")!!
+        assertEquals(listOf("X"), after.components)
+        assertEquals(listOf("X"), after.preExisting)
+        assertTrue(RestoreAccounting.ifwOwned(after).isEmpty())
     }
 }

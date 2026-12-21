@@ -14,7 +14,9 @@ class AppliedRulesStore {
     data class EngineChange(
         val components: List<String>,                 // 该引擎实际写入的组件全类名
         val types: Map<String, String> = emptyMap(),  // 组件 → 类型（IFW 分组用）
-        val preExisting: List<String> = emptyList(),  // 批Z3：写入前已禁用（非本工具新增，恢复跳过）
+        val preExisting: List<String> = emptyList(),  // 批Z3：PM 桶=写入前已禁用；0.35.1（PR01）：IFW 桶=写入前已在
+                                                      // 同名规则文件里的条目。都不是本工具新增，恢复跳过。
+                                                      // 本版本之前写的 IFW 桶恒空（没有来源信息），记录即视为本工具写入
         // 批BB RV-02：该引擎的用户规则选择——重应用增量只扩展桶内 id，跨引擎不串用
         val ruleIds: Set<String> = emptySet(),
         val at: Long = 0,

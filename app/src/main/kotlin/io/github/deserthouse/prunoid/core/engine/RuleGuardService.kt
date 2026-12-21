@@ -11,6 +11,7 @@ import android.util.Log
 import io.github.deserthouse.prunoid.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -22,6 +23,8 @@ class RuleGuardService : Service() {
 
     private lateinit var engine: DisableEngine
     private val packageEventGate = PackageEventGate()
+    // 0.35.1（批丁 D6）：接收器后台任务的限时等待——任务在这个作用域里跑，接收器只等到点
+    private val receiverTasks = ReceiverTasks(CoroutineScope(SupervisorJob() + Dispatchers.IO))
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -35,7 +38,8 @@ class RuleGuardService : Service() {
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        AutoReapply.process(context, pkg)
+                        // 0.35.1（批丁 D6）：卡在取锁或 shell 上时到点收尾，不让 goAsync 的宽限超时
+                        receiverTasks.run("guard: package event $pkg") { AutoReapply.process(context, pkg) }
                     } finally {
                         pending.finish()
                     }
@@ -56,15 +60,19 @@ class RuleGuardService : Service() {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     // 批BB RV-04：共用清 IFW 事务（共锁+成功才清账本）；失败不删恢复依据
-                    val r = DisableEngine.clearIfwTransaction(applicationContext)
-                    r.fold(
-                        onSuccess = { n ->
-                            Log.w("SdkPruner", "guard: recovery cleared $n IFW files, IFW ledger entries removed")
-                        },
-                        onFailure = { e ->
-                            Log.e("SdkPruner", "guard: recovery clear failed, ledger kept", e)
-                        }
-                    )
+                    // 0.35.1（批丁 D6）：限时等待，任务本身跑完为止
+                    when (val r = receiverTasks.run("guard: recovery") { DisableEngine.clearIfwTransaction(applicationContext) }) {
+                        null -> Log.w("SdkPruner", "guard: recovery clear not finished in time, keeps running in background")
+                        else -> r.fold(
+                            onSuccess = { inner ->
+                                inner.fold(
+                                    onSuccess = { n -> Log.w("SdkPruner", "guard: recovery cleared $n IFW files, IFW ledger entries removed") },
+                                    onFailure = { e -> Log.e("SdkPruner", "guard: recovery clear failed, ledger kept", e) },
+                                )
+                            },
+                            onFailure = { e -> Log.e("SdkPruner", "guard: recovery clear failed, ledger kept", e) },
+                        )
+                    }
                 } finally {
                     pending.finish()
                 }

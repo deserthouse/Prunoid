@@ -188,11 +188,13 @@
     <string name="vm_no_targets">No component targets to apply</string>
     <string name="vm_apply_ok">%1$s rules applied: %2$d</string>
     <string name="vm_ledger_write_failed"> (ledger write failed: the change is already in effect on the device but was not recorded — retry; if it keeps failing, check storage space)</string>
-    <string name="vm_ledger_write_rolled_back">(ledger write failed: this change was rolled back, nothing was changed — retry; if it keeps failing, check storage space)</string>
+    <string name="vm_apply_undone">Not applied: the ledger write failed and this change was rolled back, nothing was changed — retry; if it keeps failing, check storage space</string>
     <string name="vm_bulk_rolled_back">Not completed: the ledger write failed and this change was rolled back (%1$d app(s)); nothing was changed — retry; if it keeps failing, check storage space</string>
     <string name="vm_bulk_rolled_back_partial">Partly completed: %2$d app(s) recorded; the change was rolled back for the other %1$d app(s) whose ledger write failed, so device and ledger agree — retry</string>
     <string name="vm_bulk_rollback_incomplete">Failed: the ledger write failed and the automatic rollback did not complete — %1$d app(s) still have unrecorded changes (%2$s); %3$d rolled back — retry, or roll back app by app with Restore / Clear all IFW</string>
-    <string name="vm_ledger_rollback_incomplete">(ledger write failed and the automatic rollback did not complete: some components may still be disabled and unrecorded — retry, or use Restore / Clear all IFW)</string>
+    <string name="vm_apply_undo_incomplete">Incomplete: the ledger write failed and the automatic rollback did not complete — %1$s may still be disabled and unrecorded — retry, or use Restore / Clear all IFW</string>
+    <string name="vm_undo_object_ifw">entries in the IFW rule file</string>
+    <string name="vm_undo_object_pm">%1$d component(s)</string>
     <string name="vm_apply_backup_failed"> (backup failed: no snapshot was taken for this operation)</string>
     <string name="vm_apply_backup">(backup created automatically)</string>
     <string name="vm_fail_suffix"> — failed: %1$s</string>
@@ -250,6 +252,7 @@
     <string name="backup_restore_confirm">The IFW rules in the selected archive will be unpacked back to the original paths with ownership fixed, and pm component enabled states will be restored to what they were at snapshot time. Note: restore is a global point-in-time operation — IFW rules written after the snapshot (including rules from other tools) will be revoked, and this app\'s IFW records are cleared afterwards, so existing rules must be re-applied before they can be restored from here again. Continue?</string>
     <string name="recovery_cmd_title">Emergency command (tap to copy)</string>
     <string name="recovery_cmd_sub">If the UI cannot be reached, run this on a computer to clear all IFW rules (requires the app’s Realtime guard to be alive)</string>
+    <string name="recovery_cmd_twostep">Or in two steps (tap the second line to copy it): run adb shell, type su and press Enter, then paste this</string>
     <string name="recovery_clear_root_hint">No root access yet — grant Prunoid in Magisk → Superuser, then reopen</string>
     <string name="recovery_clear_audit_hint">Audit mode is read-only — switch to Root work mode to clear all IFW rules</string>
     <string name="recovery_clear_title">Clear all IFW rules</string>
@@ -260,6 +263,8 @@
     <string name="err_system_blocked">System app blocked by the whitelist</string>
     <string name="err_ifw_write">Failed to write the IFW rule file (it may be in use or read-only)</string>
     <string name="err_ifw_remove">Failed to remove IFW rules (the file may be in use or read-only)</string>
+    <string name="err_ifw_unreadable">The IFW rule file for this app exists but could not be read; it was not changed</string>
+    <string name="err_ifw_unrecognized">The IFW rule file for this app is not a recognizable rule structure; it was left unchanged to protect existing rules</string>
     <string name="err_pm_command">The component enable/disable command failed</string>
     <string name="err_backup_path">Invalid backup path</string>
     <string name="err_backup_unpack">Failed to unpack the archive (it may be corrupted)</string>
@@ -309,6 +314,8 @@
     <string name="vm_sdk_on_ok">Disabled %1$d component(s)</string>
     <string name="sdk_off_full">Restored %1$d component(s) disabled by Prunoid</string>
     <string name="sdk_off_partial">Restored %1$d Prunoid-managed item(s); %2$d kept (disabled by external sources)</string>
+    <string name="sdk_off_no_ownership">No change: %1$d component(s) are disabled, but this tool has no record of writing them, so there is nothing to restore</string>
+    <string name="sdk_off_conditional_kept">; %1$d other(s) sit in rules with conditions and were not removed</string>
         <string name="sdk_off_shared">No change: %1$d component(s) still referenced by other SDK rules (e.g. %2$s), kept enabled</string>
     <string name="sdk_off_restore_failed">Restore failed: %1$d item(s) could not be restored (kept disabled, retry available)</string>
     <string name="sdk_off_restore_partial">Partially restored: %1$d succeeded, %2$d failed (kept disabled, retry available)</string>

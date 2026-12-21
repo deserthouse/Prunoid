@@ -88,7 +88,8 @@ fun AppListScreen(
     // 批乙 B4：标题旁的订阅状态点移走（空心点没有文字也没有图例）——规则来源的当前状态
     // 改在设置的「规则来源」行交代
 
-    SnackbarEffect(snackbar, st.message, st.msgSeq)
+    // 0.35.1（批丁 D5）：状态通道的消息只弹一次——回首页不再把扫描失败/对账差额重弹
+    SnackbarOnceEffect(snackbar, st.message, st.msgSeq) { seq -> vm.claimMessage(seq) }
     SnackbarEffect(snackbar, subMsg)
     // 批A1 首启引导；批F2/PD3：搜索聚焦即收卡，失焦+空词恢复（OptIcon C2 同款）
     var searchFocused by remember { mutableStateOf(false) }

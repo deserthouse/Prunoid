@@ -31,7 +31,9 @@ class IfwXmlBuilderTest {
         )!!
         assertTrue(xml.contains("<activity block=\"true\" log=\"true\">"))
         assertTrue(xml.contains("<service block=\"true\" log=\"true\">"))
-        assertTrue(xml.contains("<receiver block=\"true\" log=\"true\">"))
+        // 0.35.1（批丁 D6c）：系统的意图防火墙只认 activity / service / broadcast——接收器写在 <broadcast> 下
+        assertTrue(xml.contains("<broadcast block=\"true\" log=\"true\">"))
+        assertTrue(!xml.contains("<receiver"))
         assertTrue(xml.contains("<component-filter name=\"pkg/ClsA\" />"))
         assertTrue(xml.contains("<component-filter name=\"pkg/SvcB\" />"))
         assertTrue(xml.contains("<component-filter name=\"pkg/RcvC\" />"))
@@ -98,5 +100,32 @@ class IfwXmlBuilderTest {
     fun `build output ends with newline`() {
         val xml = IfwXmlBuilder.build(mapOf("activity" to listOf("p/A")))!!
         assertTrue(xml.endsWith("</rules>\n"))
+    }
+
+    // ── 0.35.1（批丁 D6c）：接收器的规则标签是 <broadcast> ──
+    // Android 16 源码 IntentFirewall.readRules 只认 activity / service / broadcast，别的标签整个规则块被跳过；
+    // 此前写成 <receiver>，IFW 引擎下“已禁用”的接收器从来没有真正被拦过。
+
+    @Test
+    fun `receivers are written under the broadcast tag`() {
+        assertEquals("broadcast", IfwXmlBuilder.tagName("receiver"))
+        assertNull(IfwXmlBuilder.tagName("provider"))
+        assertNull(IfwXmlBuilder.tagName("native"))
+        val xml = IfwXmlBuilder.buildByTag(mapOf("receiver" to setOf("p/R1", "p/R2")))!!
+        assertTrue(xml.contains("<broadcast block=\"true\" log=\"true\">"))
+        assertTrue(xml.contains("<component-filter name=\"p/R1\" />"))
+        assertTrue(!xml.contains("<receiver"))
+    }
+
+    @Test
+    fun `parse reads both the broadcast tag and the legacy receiver tag`() {
+        val legacy = IfwXmlBuilder.buildByTag(mapOf("activity" to setOf("p/A")))!!
+            .replace("<activity", "<receiver").replace("</activity>", "</receiver>")
+        assertEquals(mapOf("receiver" to mutableSetOf("p/A")), IfwXmlBuilder.parse(legacy))
+        val current = IfwXmlBuilder.buildByTag(mapOf("receiver" to setOf("p/R")))!!
+        assertEquals(mapOf("receiver" to mutableSetOf("p/R")), IfwXmlBuilder.parse(current))
+        // 往返闭合
+        val src = mapOf<String, Set<String>>("activity" to setOf("p/A"), "service" to setOf("p/S"), "receiver" to setOf("p/R"))
+        assertEquals(src, IfwXmlBuilder.parse(IfwXmlBuilder.buildByTag(src)!!))
     }
 }

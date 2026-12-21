@@ -530,13 +530,33 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
         // 才滚——屏幕中部的行勾选时列表不动。viewportEndOffset 就是列表组件的底边（含底部内边距）
         val barBottom = padding.calculateBottomPadding()
         val density = LocalDensity.current
+        // 0.35.1（批丁 D4）：严重卡顿时底栏会一帧长出很多，刚勾选的行整行掉出视口，只看“可见项”就
+        // 找不到它、也就不让位了（0.35.0 发版验证时录屏复现）。行还可见时记下它的下沿和当时的滚动
+        // 位置；底栏高度再变而行已不可见时，滚动位置没变（用户没滚，只是视口变矮）才按记下的下沿让位。
+        var lastSeen by remember(pinnedRuleId) {
+            mutableStateOf<Triple<Int, Int, Int>?>(null)
+        }
+        LaunchedEffect(detailListState, pinnedRuleId) {
+            snapshotFlow { detailListState.layoutInfo }.collect { info ->
+                val id = pinnedRuleId ?: return@collect
+                val first = info.visibleItemsInfo.firstOrNull() ?: return@collect
+                val item = info.visibleItemsInfo.firstOrNull { it.key == id } ?: return@collect
+                lastSeen = Triple(first.index, first.offset, item.offset + item.size)
+            }
+        }
         LaunchedEffect(barBottom, pinnedRuleId, selected) {
             val id = pinnedRuleId ?: return@LaunchedEffect
             if (id !in selected) return@LaunchedEffect
             val info = detailListState.layoutInfo
-            val item = info.visibleItemsInfo.firstOrNull { it.key == id } ?: return@LaunchedEffect
             val limit = info.viewportEndOffset - with(density) { 8.dp.roundToPx() }
-            val overflow = item.offset + item.size - limit
+            val bottom = info.visibleItemsInfo.firstOrNull { it.key == id }?.let { it.offset + it.size }
+                ?: lastSeen
+                    ?.takeIf { (fi, fo, _) ->
+                        info.visibleItemsInfo.firstOrNull()?.let { it.index == fi && it.offset == fo } == true
+                    }
+                    ?.third
+                ?: return@LaunchedEffect
+            val overflow = bottom - limit
             if (overflow > 0) detailListState.scrollBy(overflow.toFloat())
         }
         // 批丙 C1：条目之间不再统一留 12dp——SDK 行要连成一张表，间距由各块自己给

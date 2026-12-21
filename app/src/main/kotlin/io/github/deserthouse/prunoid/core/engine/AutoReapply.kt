@@ -66,6 +66,8 @@ object AutoReapply {
                     .groupBy({ it.value }, { it.key })
                     .toMutableMap()
                 var freshOwn: RestoreAccounting.PmOwnership? = null
+                // 0.35.1（PR01）：IFW 桶的归属——规则文件里写入前已有的条目不是本次新增（本桶早已负责的除外）
+                var ifwPre: List<String> = emptyList()
                 if (ch.ruleIds.isNotEmpty()) {
                     val freshClasses = scanned.matchedSdks
                         .filter { it.ruleId in ch.ruleIds && (it.safety == Safety.CAUTION || it.safety == Safety.SAFE) }
@@ -95,7 +97,10 @@ object AutoReapply {
                 }
                 if (writeByType.isEmpty()) continue
                 when (eng) {
-                    "IFW" -> engine.applyIfw(pkg, writeByType).getOrThrow()
+                    "IFW" -> ifwPre = RestoreAccounting.ifwPreExisting(
+                        engine.applyIfwTracked(pkg, writeByType).getOrThrow().presentBefore,
+                        RestoreAccounting.ifwOwned(ch),
+                    )
                     // 批W4（M05）：PM 改逐项执行——中途失败时先前已写组件按实际成功集记账
                     // （原整块 && 链 getOrThrow 使已写项全部丢账）；preExisting 所有权保持
                     "PM" -> {
@@ -119,12 +124,12 @@ object AutoReapply {
                         continue@reapplyPkgs
                     }
                 }
-                // 批X2（审查 R06）：写入成功才记账（merge 语义，桶内合并）
+                // 批X2（审查 R06）：写入成功才记账（merge 语义，桶内合并）。此处只剩 IFW（PM 在上面 continue）
                 store.recordMerge(
                     pkg, eng,
                     writeComps,
                     writeByType.entries.flatMap { (t, cs) -> cs.map { it to t } }.toMap(),
-                    preExisting = freshOwn?.preExisting.orEmpty()
+                    preExisting = ifwPre
                 )
                 wroteAny = true
                 Log.d("SdkPruner", "auto-reapply: done $pkg [$eng] (${writeComps.size} comps)")
