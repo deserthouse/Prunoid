@@ -35,7 +35,7 @@ Find embedded SDKs in Android apps and choose which components to disable on a r
 | **pm disable (secondary)** | system-level component disable | good compatibility; apps may detect and re-enable; survives updates |
 
 - Per-SDK checkboxes, category filters (ads/analytics/push…), select-all-filtered one-tap block
-- **Auto reapply** after app install/update (foreground guard service; toggleable)
+- **Auto reapply**, three modes: off / reconcile on open (default; checks once when Prunoid opens and prompts about gaps, no resident service) / realtime re-apply (persistent foreground guard service re-applies incrementally right after app install/update, new components included)
 - **Safety layer (non-removable)**: optional auto-backup (off by default); per-app restore / backup restore / clear-all / adb emergency broadcast (requires the app’s Realtime guard to be alive — Android 16 does not dispatch the static broadcast); hard whitelist block on framework packages (no bootloop observed in tested scope)
 
 ### Rules ecosystem
@@ -79,7 +79,7 @@ A: Not with the IFW engine — interception happens at the framework level. The 
 
 **Q: Do rules survive app updates?**
 
-A: Yes. IFW rule files are independent of the APK, and the guard service re-applies them incrementally after updates.
+A: Yes. IFW rule files are independent of the APK. Components newly introduced by an update are picked up immediately by the guard service in "realtime re-apply" mode; the default "reconcile on open" mode only reports the gap when Prunoid opens — re-apply from the app's detail page.
 
 **Q: Relationship to Blocker / Thanox?**
 
