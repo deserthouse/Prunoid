@@ -254,7 +254,7 @@ fun SdkLibraryScreen(
             if (libCat.isNotEmpty() || query.isNotBlank()) {
                 // 批Z5（第五轮审查 R5-18）：筛选/查询生效时给出结果条数（标题里的"在机检出 N"不随筛选变）
                 Text(
-                    stringResource(R.string.lib_filtered_count, rows.size),
+                    pluralStringResource(R.plurals.lib_filtered_count, rows.size, rows.size),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
@@ -288,6 +288,15 @@ fun SdkLibraryScreen(
                             TextButton(onClick = { setTab(1) }) {
                                 Text(stringResource(R.string.lib_empty_found_switch))
                             }
+                        }
+                        // 批己 J4（外部审查 PR09）：分类筛选（连同查询词）致空时给出口——原先只有“在机检出”
+                        // 页签的作用域引导，选了分类搜不到时没有下一步
+                        if (libCat.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            TextButton(onClick = {
+                                setLibCat(emptySet())
+                                if (query.isNotBlank()) onQueryChange("")
+                            }) { Text(stringResource(if (query.isNotBlank()) R.string.empty_clear else R.string.empty_clear_filters)) }
                         }
                     }
                 }

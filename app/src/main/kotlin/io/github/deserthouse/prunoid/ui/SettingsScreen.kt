@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import io.github.deserthouse.prunoid.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +39,19 @@ private const val PAGE_EXEC = "exec"
 private const val PAGE_SOURCES = "sources"
 private const val PAGE_RECOVERY = "recovery"
 private const val PAGE_ABOUT = "about"
+
+/** 批己 J3（外部审查 PR08）：恢复点文件名 → 人可读时间（backup_yyyyMMdd-HHmmss.tar.gz → "yyyy-MM-dd HH:mm:ss"）；
+ *  名字不合这个格式时返回文件名本身。列表与恢复确认框共用——确认框首行写的就是选中的时间与文件名。 */
+internal fun backupTimeLabel(path: String): String {
+    val fname = path.substringAfterLast("/")
+    val m = Regex("""backup_(\d{8})-(\d{6})\.tar\.gz""").find(fname) ?: return fname
+    val (d, t) = m.destructured
+    return "${d.substring(0, 4)}-${d.substring(4, 6)}-${d.substring(6, 8)} " +
+        "${t.substring(0, 2)}:${t.substring(2, 4)}:${t.substring(4, 6)}"
+}
+
+/** 备份保留份数的保存状态（批己 J3）：读回一致才进 SAVED */
+private enum class KeepSave { IDLE, SAVING, SAVED, FAILED }
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
@@ -92,7 +106,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                             subtitle = if (audit) stringResource(R.string.exec_nav_sub_audit) else stringResource(
                                 R.string.exec_nav_sub,
                                 engineLabel(st.defaultEngine),
-                                if (st.autoReapply) stringResource(R.string.common_on) else stringResource(R.string.common_off)
+                                // 批己 J1（外部审查 PR06）：这一行写明是哪一档，不再只是“开/关”
+                                autoStateLabel(st)
                             ),
                             onClick = { page = PAGE_EXEC }
                         ) { Chevron() }
@@ -103,8 +118,9 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                             icon = Icons.Outlined.CloudDownload,
                             title = stringResource(R.string.nav_sources_title),
                             subtitle = if (fetched.isEmpty()) stringResource(R.string.nav_sources_sub_snapshot)
-                                       else stringResource(
-                                           R.string.nav_sources_sub_fetched,
+                                       else pluralStringResource(
+                                           R.plurals.nav_sources_sub_fetched,
+                                           st.sources.size,
                                            st.sources.size,
                                            fmtFetched(fetched.maxOf { it.lastFetched })
                                        ),
@@ -150,27 +166,16 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
         )
 
         PAGE_SOURCES -> SettingsSubPage(stringResource(R.string.nav_sources_title), onBack = { page = null }) { onMessage ->
-            var showAddSource by rememberSaveable { mutableStateOf(false) }
-            var addSourceError by remember { mutableStateOf<String?>(null) }
-            SubscriptionsCard(st, vm, onShowAddSource = { showAddSource = true }, onMsg = onMessage)
-            if (showAddSource) {
+            val form by vm.sourceForm.collectAsState()
+            SubscriptionsCard(st, vm, onShowAddSource = { vm.openSourceForm() }, onMsg = onMessage)
+            // 批己 J2（外部审查 PR07）：表单与它的错误都放在 VM（带身份）——每次打开是新表单，
+            // 关掉即清；一次提交的结果只回到提交它的那张表单
+            form?.let { f ->
                 AddSourceDialog(
-                    onDismiss = { showAddSource = false },
-                    error = addSourceError,
-                    onConfirm = { name, url ->
-                        // 批N3：失败不静默——成功才关
-                        // 批G4：失败消息内嵌对话框（dialog window 的 dim 层压住 activity 层 Snackbar，
-                        // 走 Snackbar 用户看不见——实机截图实证），错误文本直接渲染在对话框内
-                        addSourceError = null
-                        vm.addSource(name, url) { ok, msgText ->
-                            if (ok) {
-                                onMessage(msgText)
-                                showAddSource = false
-                            } else {
-                                addSourceError = msgText
-                            }
-                        }
-                    }
+                    form = f,
+                    onEdit = { name, url -> vm.editSourceForm(f.seq, name, url) },
+                    onSubmit = { vm.submitSourceForm(onMessage) },
+                    onDismiss = { vm.closeSourceForm(f.seq) },
                 )
             }
         }
@@ -270,9 +275,9 @@ fun BackupDialog(vm: AppViewModel, onMessage: (String) -> Unit, onDismiss: () ->
                     when (loadState) {
                         "loading" -> stringResource(R.string.backup_loading)
                         "error" -> stringResource(R.string.backup_load_error)
-                        else -> stringResource(
-                            R.string.backup_sheet_summary,
-                            backups.size, bSt.backupKeep.coerceAtLeast(1)
+                        else -> pluralStringResource(
+                            R.plurals.backup_sheet_summary,
+                            backups.size, backups.size, bSt.backupKeep.coerceAtLeast(1)
                         )
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -287,38 +292,45 @@ fun BackupDialog(vm: AppViewModel, onMessage: (String) -> Unit, onDismiss: () ->
             }
             Spacer(Modifier.height(12.dp))
             // ── 保留份数（自由填写，不再滑杆）──
-            var keepSaved by remember { mutableStateOf(false) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.backup_keep_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = keepText,
-                    onValueChange = { v ->
-                        keepText = v.filter { it.isDigit() }.take(5)
-                        keepSaved = false
-                    },
-                    singleLine = true,
-                    modifier = Modifier.width(110.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                TextButton(
-                    onClick = {
-                        val n = keepText.toIntOrNull()?.coerceIn(1, 99999) ?: 10
-                        vm.setBackupKeep(n)
-                        // 批J2（S06）：回写实际生效值——原输入 0 时提示已保存但实际存 1
-                        keepText = n.toString()
-                        keepSaved = true
-                    },
-                    enabled = keepText.toIntOrNull() != null
-                ) { Text(stringResource(R.string.save)) }
-                if (keepSaved) {
+            // 批己 J3（外部审查 PR08）：标签在上、输入与保存状态在下（原四样挤在一行）；点“保存”后读回一致
+            // 才显示“已保存”，失败保留输入、可以重试；保存中不能重复提交
+            var keepSave by remember { mutableStateOf(KeepSave.IDLE) }
+            Column {
+                Text(stringResource(R.string.backup_keep_title), style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = keepText,
+                        onValueChange = { v ->
+                            keepText = v.filter { it.isDigit() }.take(5)
+                            keepSave = KeepSave.IDLE
+                        },
+                        singleLine = true,
+                        enabled = keepSave != KeepSave.SAVING,
+                        modifier = Modifier.width(110.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = {
+                            val n = keepText.toIntOrNull()?.coerceIn(1, 99999) ?: 10
+                            keepSave = KeepSave.SAVING
+                            // 批J2（S06）：回写实际生效值——原输入 0 时提示已保存但实际存 1
+                            keepText = n.toString()
+                            vm.setBackupKeep(n) { ok -> keepSave = if (ok) KeepSave.SAVED else KeepSave.FAILED }
+                        },
+                        enabled = keepText.toIntOrNull() != null && keepSave != KeepSave.SAVING
+                    ) { Text(stringResource(R.string.save)) }
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        stringResource(R.string.backup_keep_saved),
+                        when (keepSave) {
+                            KeepSave.SAVING -> stringResource(R.string.backup_keep_saving)
+                            KeepSave.SAVED -> stringResource(R.string.backup_keep_saved)
+                            KeepSave.FAILED -> stringResource(R.string.backup_keep_failed)
+                            KeepSave.IDLE -> ""
+                        },
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                        color = if (keepSave == KeepSave.FAILED) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -327,7 +339,8 @@ fun BackupDialog(vm: AppViewModel, onMessage: (String) -> Unit, onDismiss: () ->
             Text(stringResource(R.string.backup_points_title), style = MaterialTheme.typography.titleSmall)
             if (loadState == "ready" && backups.isEmpty()) {
                 Text(
-                    stringResource(R.string.recovery_empty),
+                    // 批己 J3（外部审查 PR08）：空态随开关变——开关关着时不再说“应用规则时会自动创建”
+                    stringResource(if (bSt.backupEnabled) R.string.recovery_empty else R.string.recovery_empty_off),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -337,13 +350,7 @@ fun BackupDialog(vm: AppViewModel, onMessage: (String) -> Unit, onDismiss: () ->
                     items(backups.size) { idx ->
                         val path = backups[idx]
                     val fname = path.substringAfterLast("/")
-                    // backup_yyyyMMdd-HHmmss.tar.gz → "yyyy-MM-dd HH:mm:ss"
-                    val human = Regex("""backup_(\d{8})-(\d{6})\.tar\.gz""").find(fname)
-                        ?.let { m ->
-                            val (d, t) = m.destructured
-                            "${d.substring(0, 4)}-${d.substring(4, 6)}-${d.substring(6, 8)} " +
-                                "${t.substring(0, 2)}:${t.substring(2, 4)}:${t.substring(4, 6)}"
-                        }
+                    val human = backupTimeLabel(path)
                     // 批J2（S07）：单选语义 RadioButton 化+整行可点
                     Row(
                         Modifier
@@ -445,7 +452,22 @@ fun BackupDialog(vm: AppViewModel, onMessage: (String) -> Unit, onDismiss: () ->
         AlertDialog(
             onDismissRequest = { confirmRestore = false },
             title = { Text(stringResource(R.string.restore_selected)) },
-            text = { Text(stringResource(R.string.backup_restore_confirm)) },
+            text = {
+                Column {
+                    // 批己 J3（外部审查 PR08）：首行写选中的时间与文件名——确认前能最后核准是哪一个恢复点
+                    selected?.let { p ->
+                        Text(backupTimeLabel(p), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            p.substringAfterLast("/"),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Text(stringResource(R.string.backup_restore_confirm))
+                }
+            },
             confirmButton = {
                 // 批J2：单次确认（用户明令拆除倒计时）
                 TextButton(
@@ -465,15 +487,19 @@ fun BackupDialog(vm: AppViewModel, onMessage: (String) -> Unit, onDismiss: () ->
 }
 
 
+/** 批己 J2（外部审查 PR07）：添加规则源的对话框。输入、提交中与错误都在 [form]（VM 持有）里——
+ *  旋转不丢、关掉即清；地址按规范化后的结果校验（此前按钮按原文判断、提交时才去空白）。
+ *  明文 HTTP 的提醒与失败信息作为输入框的说明行紧贴在输入框下面（批G4：dialog 的 dim 层压住
+ *  页面的 Snackbar，错误只能显示在对话框里）。 */
 @Composable
-fun AddSourceDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit, error: String? = null) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    // 批N3：提交中状态（失败不静默，成功关闭）；批G4：失败态复位提交中+错误内嵌渲染
-    var submitting by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(error) {
-        if (error != null) submitting = false
-    }
+fun AddSourceDialog(
+    form: AppViewModel.SourceForm,
+    onEdit: (name: String, url: String) -> Unit,
+    onSubmit: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val urlOk = remember(form.url) { io.github.deserthouse.prunoid.core.rules.SourceUrl.normalize(form.url) != null }
+    val plainHttp = remember(form.url) { io.github.deserthouse.prunoid.core.rules.SourceUrl.isPlainHttp(form.url) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.add_source_title)) },
@@ -483,16 +509,44 @@ fun AddSourceDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit, 
                 Text(stringResource(R.string.add_source_desc))
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
+                    value = form.name,
+                    onValueChange = { onEdit(it, form.url) },
                     singleLine = true,
+                    enabled = !form.submitting,
                     label = { Text(stringResource(R.string.name_optional)) }
                 )
                 OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
+                    value = form.url,
+                    onValueChange = { onEdit(form.name, it) },
                     singleLine = true,
-                    label = { Text("https://…") }
+                    enabled = !form.submitting,
+                    isError = form.error != null,
+                    label = { Text("https://…") },
+                    supportingText = {
+                        Column {
+                            if (plainHttp) {
+                                // 批Z3（第五轮审查 R5-13）：明文 HTTP 风险可见——带图标的警示色，贴着输入框
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Outlined.WarningAmber,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        stringResource(R.string.addsource_http_warning),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                            form.error?.let {
+                                Spacer(Modifier.height(4.dp))
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
                 )
                 Spacer(Modifier.height(6.dp))
                 // 批T3：自建源置信度与信任披露
@@ -501,35 +555,13 @@ fun AddSourceDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit, 
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (url.trim().startsWith("http://", ignoreCase = true)) {
-                    Spacer(Modifier.height(6.dp))
-                    // 批Z3（第五轮审查 R5-13）：明文 HTTP 风险可见（批X9 裁决未完成的一半）
-                    Text(
-                        stringResource(R.string.addsource_http_warning),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-                if (error != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = {
-                    if (url.isNotBlank() && !submitting) {
-                        submitting = true
-                        onConfirm(name.trim(), url.trim())
-                    }
-                },
-                enabled = url.startsWith("http") && !submitting
-            ) { Text(if (submitting) stringResource(R.string.adding) else stringResource(R.string.add)) }
+                onClick = onSubmit,
+                enabled = urlOk && !form.submitting
+            ) { Text(if (form.submitting) stringResource(R.string.adding) else stringResource(R.string.add)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )

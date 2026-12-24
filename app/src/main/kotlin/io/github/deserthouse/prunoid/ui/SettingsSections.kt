@@ -309,6 +309,15 @@ internal fun currentLanguageOption(tags: String): String = when {
     else -> ""
 }
 
+/** 批己 J1（外部审查 PR06）：设置首页那一行里自动重应用的状态——关闭 / 打开时核对 / 实时重应用。
+ *  原先只写“开/关”，看不出是哪一档，要与二级页的说明对照着读才知道会不会常驻。 */
+@Composable
+internal fun autoStateLabel(st: AppUiState): String = when {
+    !st.autoReapply -> stringResource(R.string.auto_state_off)
+    st.reapplyMode == "realtime" -> stringResource(R.string.auto_state_realtime)
+    else -> stringResource(R.string.auto_state_open)
+}
+
 /** 语言行（批乙 B2）：「应用语言 · 当前值」，点开单选面板。此前是常驻的三段分段按钮，和详情页
  *  切换正文的分段控件是同一类组件，却改的是整个应用的偏好；现在每次进设置都能扫到当前值。
  *  语言仍走官方 per-app locales（批T7：AppCompatDelegate，与系统「应用语言」入口同源），
@@ -486,7 +495,9 @@ internal fun AutomationBackupCard(st: AppUiState, vm: AppViewModel, onShowBackup
             SettingRow(
                 icon = Icons.Outlined.Autorenew,
                 title = stringResource(R.string.auto_title),
-                subtitle = stringResource(R.string.auto_summary),
+                // 批己 J1（外部审查 PR06）：说明随总开关变。原句固定写着“后台常驻服务 + 常驻通知”，
+                // 与下方“打开时”档的“无常驻服务”同屏矛盾
+                subtitle = stringResource(if (st.autoReapply) R.string.auto_summary else R.string.auto_summary_off),
                 subtitleMaxLines = 4,
                 // 批R2（V07）：布尔行合同——正文与开关同一切换动作（原仅开关响应，外观近导航行）
                 onClick = { vm.setAutoReapply(!st.autoReapply) }

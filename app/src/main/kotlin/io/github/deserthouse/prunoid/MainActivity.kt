@@ -75,7 +75,8 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             ) {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
             }
-            val guard = cfg.autoReapply && cfg.workMode == "root" && cfg.reapplyMode == "realtime"
+            // 批己 J1（外部审查 PR06）：判据与 ViewModel、服务的配置自检共用 GuardPolicy
+            val guard = io.github.deserthouse.prunoid.core.engine.GuardPolicy.shouldRun(cfg)
             android.util.Log.d("SdkPruner", "ensureRuleGuard: guard=$guard mode=${cfg.workMode}/${cfg.reapplyMode}")
             if (guard) startForegroundService(Intent(this@MainActivity, RuleGuardService::class.java))
             else stopService(Intent(this@MainActivity, RuleGuardService::class.java))

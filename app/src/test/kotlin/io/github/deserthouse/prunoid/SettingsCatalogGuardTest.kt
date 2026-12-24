@@ -205,7 +205,8 @@ class SettingsCatalogGuardTest {
         // 只露出一条边（候选包 #2 上机实测）
         val pinned = sheet.substring(sheet.indexOf("footer = {"), sheet.indexOf("// 正文：视口高度由骨架给定"))
         assertTrue("开关在底部固定区", "Switch(checked = checked, onCheckedChange = onToggle)" in pinned)
-        assertTrue("管理入口在底部固定区", "stringResource(R.string.manage_open, userApps.size)" in pinned)
+        // 批己 J5：计数文案改走复数资源（英文 “Manage 1 app”）
+        assertTrue("管理入口在底部固定区", "pluralStringResource(R.plurals.manage_open, userApps.size, userApps.size)" in pinned)
         assertFalse("整张面板不能再随内容量取高", "verticalScroll(rememberScrollState())" in sheet)
         assertFalse("正文不再用 weight 取高", "Modifier.weight(1f, fill = false)" in sheet)
         // 没有半高停泊位时（横屏）面板直接开到八成屏高：两个停泊位由 enabledValues 决定

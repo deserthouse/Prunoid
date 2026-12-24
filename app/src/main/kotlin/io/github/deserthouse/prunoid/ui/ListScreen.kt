@@ -126,6 +126,9 @@ fun AppListScreen(
                 }
             }
     }
+    // 生效中的筛选项数：筛选钮的角标与空态提示（批己 J4）共用
+    val activeFilterCount = catSel.size + (if (safetySel != null) 1 else 0) + (if (appliedOnly) 1 else 0) +
+        (if (st.filters.hitsOnly) 1 else 0) + (if (st.filters.showSystem) 1 else 0)
 
     // 批V4（ME-02）：state 自根路由传入（tab 往返保持滚动位）
     val listState = listStateState
@@ -207,7 +210,7 @@ fun AppListScreen(
                 Text(
                     if (st.apps.isEmpty()) stringResource(R.string.indexing)
                     // 批U（审查U-4）：应用数走 plurals（EN "1 user app"/"N user apps"）
-                    else stringResource(R.string.list_summary, pluralStringResource(R.plurals.list_apps_count, apps.size, apps.size), hits),
+                    else pluralStringResource(R.plurals.list_summary, hits, pluralStringResource(R.plurals.list_apps_count, apps.size, apps.size), hits),
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -263,8 +266,6 @@ fun AppListScreen(
             )
             // 批L1：筛选收敛为两入口——Filter（sheet）+ Sort（menu），不再横滚找排序
             var sortMenu by remember { mutableStateOf(false) }
-            val activeFilterCount = catSel.size + (if (safetySel != null) 1 else 0) + (if (appliedOnly) 1 else 0) +
-                (if (st.filters.hitsOnly) 1 else 0) + (if (st.filters.showSystem) 1 else 0)
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -365,26 +366,44 @@ fun AppListScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(Modifier.height(8.dp))
+                                // 批己 J4（外部审查 PR09）：空态分开说。只有筛选致空时下拉重扫解决不了——
+                                // 此前提示的是“下拉刷新开始扫描”，照着做只会白刷新一遍；现在给“清除筛选”
+                                val onlySystem = st.apps.isNotEmpty() && activeFilterCount == 0 && query.isBlank()
+                                val filterOnly = query.isBlank() && activeFilterCount > 0
                                 Text(
-                                    if (query.isBlank()) stringResource(R.string.empty_apps) else stringResource(R.string.empty_no_match),
+                                    when {
+                                        filterOnly -> stringResource(R.string.empty_filter_only)
+                                        query.isNotBlank() -> stringResource(R.string.empty_no_match)
+                                        onlySystem -> stringResource(R.string.empty_only_system)
+                                        else -> stringResource(R.string.empty_apps)
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                // 批R3（审计 B-5）：空态补操作指引（此前空态用户无路可走）
-                                if (query.isBlank()) {
-                                    Spacer(Modifier.height(12.dp))
-                                    Text(
-                                        stringResource(R.string.empty_hint),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                } else {
-                                    // 批FF-B4 补（方案B S2c/D06）：搜索/筛选致空——就地恢复动作（U02 模式）
-                                    Spacer(Modifier.height(12.dp))
-                                    TextButton(onClick = {
-                                        onQueryChange("")
-                                        vm.clearFilters()
-                                    }) { Text(stringResource(R.string.empty_clear)) }
+                                when {
+                                    filterOnly -> {
+                                        Spacer(Modifier.height(12.dp))
+                                        TextButton(onClick = { vm.clearFilters() }) { Text(stringResource(R.string.empty_clear_filters)) }
+                                    }
+                                    query.isNotBlank() -> {
+                                        // 批FF-B4 补（方案B S2c/D06）：搜索/筛选致空——就地恢复动作（U02 模式）
+                                        Spacer(Modifier.height(12.dp))
+                                        TextButton(onClick = {
+                                            onQueryChange("")
+                                            vm.clearFilters()
+                                        }) { Text(stringResource(R.string.empty_clear)) }
+                                    }
+                                    // 只有系统应用时重扫也不会多出应用——不给“下拉扫描”的指引，筛选里可以选显示系统应用
+                                    onlySystem -> {}
+                                    else -> {
+                                        // 批R3（审计 B-5）：空态补操作指引（此前空态用户无路可走）
+                                        Spacer(Modifier.height(12.dp))
+                                        Text(
+                                            stringResource(R.string.empty_hint),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -490,7 +509,7 @@ fun AppListScreen(
                                             // 详情页仍可见完整构成
                                             if (LocalConfiguration.current.screenWidthDp >= 380) {
                                                 Text(
-                                                    stringResource(R.string.badge_ads_push_short, adsN, pushN),
+                                                    pluralStringResource(R.plurals.badge_ads_n, adsN, adsN) + " · " + pluralStringResource(R.plurals.badge_push_n, pushN, pushN),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )

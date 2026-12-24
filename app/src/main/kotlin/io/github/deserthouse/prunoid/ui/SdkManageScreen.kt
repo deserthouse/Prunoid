@@ -133,8 +133,8 @@ fun SdkManageScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            stringResource(
-                                R.string.manage_plan_line,
+                            pluralStringResource(
+                                R.plurals.manage_plan_line, plan.totalComponents,
                                 stringResource(if (bulkAllScope) R.string.bulk_scope_all else R.string.bulk_scope_filtered, plan.hits),
                                 plan.totalComponents,
                                 io.github.deserthouse.prunoid.ui.engineLabel(plan.engine)
@@ -282,10 +282,10 @@ fun SdkManageScreen(
                                         io.github.deserthouse.prunoid.core.engine.RuleActionPlanner.RowLive.NONE ->
                                             stringResource(R.string.sheet_app_pending)
                                         io.github.deserthouse.prunoid.core.engine.RuleActionPlanner.RowLive.PARTIAL ->
-                                            stringResource(R.string.sheet_app_disabled, row.disN, row.total) + " · " +
+                                            pluralStringResource(R.plurals.sheet_app_disabled, row.total, row.disN, row.total) + " · " +
                                                 stringResource(R.string.row_live_partial)
                                         io.github.deserthouse.prunoid.core.engine.RuleActionPlanner.RowLive.FULL ->
-                                            stringResource(R.string.sheet_app_disabled, row.disN, row.total) + " · " +
+                                            pluralStringResource(R.plurals.sheet_app_disabled, row.total, row.disN, row.total) + " · " +
                                                 stringResource(R.string.row_live_full)
                                     },
                                     style = MaterialTheme.typography.labelSmall,

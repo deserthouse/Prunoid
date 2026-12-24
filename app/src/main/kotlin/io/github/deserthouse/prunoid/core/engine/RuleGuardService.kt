@@ -145,7 +145,8 @@ class RuleGuardService : Service() {
             try {
                 val on = io.github.deserthouse.prunoid.core.rules.SettingsRepository(this@RuleGuardService)
                     .settings.first()
-                    .let { it.autoReapply && it.workMode == "root" && it.reapplyMode == "realtime" }
+                    // 批己 J1（外部审查 PR06）：判据与 Activity 启动、ViewModel 的设置订阅共用 GuardPolicy
+                    .let { GuardPolicy.shouldRun(it) }
                 if (!on) {
                     Log.d("SdkPruner", "guard: config off, self-stopping")
                     stopSelf()

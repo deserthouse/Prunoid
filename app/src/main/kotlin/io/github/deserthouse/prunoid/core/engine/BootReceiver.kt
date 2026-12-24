@@ -24,7 +24,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val on = runCatching {
                     val s = io.github.deserthouse.prunoid.core.rules.SettingsRepository(context).settings.first()
-                    s.autoReapply && s.workMode == "root" && s.reapplyMode == "realtime"
+                    GuardPolicy.shouldRun(s)
                 }.getOrDefault(false)
                 if (!on) return@launch
                 // 批G4 热修：FGS 豁免窗口可能已关——拉起失败不抛（主界面 ensureRuleGuard 兜底）

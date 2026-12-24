@@ -22,7 +22,7 @@ class AutoReapplyReceiver : BroadcastReceiver() {
             try {
                 // 批X3（审查 R10/PN-02）：静态兜底通道对齐三元组（audit/open 下静默）
                 val s = io.github.deserthouse.prunoid.core.rules.SettingsRepository(context).settings.first()
-                val allowed = s.autoReapply && s.workMode == "root" && s.reapplyMode == "realtime"
+                val allowed = GuardPolicy.shouldRun(s)
                 if (!allowed) return@launch
                 if (AutoReapply.shouldHandle(context, pkg)) {
                     Log.d("SdkPruner", "static receiver: package event $pkg")

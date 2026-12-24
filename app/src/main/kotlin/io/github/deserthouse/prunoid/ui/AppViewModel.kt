@@ -14,6 +14,7 @@ import io.github.deserthouse.prunoid.ui.operations.OperationItem
 import io.github.deserthouse.prunoid.ui.operations.OperationKind
 import io.github.deserthouse.prunoid.ui.operations.SelectionDraft
 import io.github.deserthouse.prunoid.core.engine.Engine
+import io.github.deserthouse.prunoid.core.engine.GuardPolicy
 import io.github.deserthouse.prunoid.core.engine.OpCoordinator
 import io.github.deserthouse.prunoid.core.engine.RuleActionPlan
 import io.github.deserthouse.prunoid.core.engine.IfwRuleFile
@@ -24,6 +25,7 @@ import io.github.deserthouse.prunoid.core.rules.RuleSubscription
 import io.github.deserthouse.prunoid.core.rules.Safety
 import io.github.deserthouse.prunoid.core.engine.RuleGuardService
 import io.github.deserthouse.prunoid.core.rules.SettingsRepository
+import io.github.deserthouse.prunoid.core.rules.SourceUrl
 import android.content.Intent
 import io.github.deserthouse.prunoid.core.scanner.ScannedApp
 import io.github.deserthouse.prunoid.core.scanner.Scanner
@@ -31,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -154,18 +157,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (sourcesChanged && !first) rescan()
                 // 批X3（审查 R10/PN-02）：三元组变化即刻驱动守护服务生命周期——
                 // 原实现只在 Activity onCreate 判定一次，模式切换后旧服务/旧 receiver 不受约束
-                syncGuardService(s.autoReapply && s.workMode == "root" && s.reapplyMode == "realtime")
+                // 批己 J1（外部审查 PR06）：判据收到 GuardPolicy——服务的启停只在这一处
+                syncGuardService(GuardPolicy.shouldRun(s))
             }
         }
         rescan()
         // 批N：open 档启动对账——applied 记录 vs IFW 现场，缺口提示
+        // 批己 J1（外部审查 PR06）：等本次扫描与授权结果就绪再对账，每次进程启动最多一次。此前订阅
+        // 设置流、每次发射后 2.5 秒对一次账：改备份份数这类不相干设置也会再弹一遍，也没看总开关——
+        // 现在只在总开关开着、档位为“打开时”、Root 模式下做；扫描没完成或还没拿到授权就等着
         viewModelScope.launch {
-            settings.settings.collect { s ->
-                if (s.reapplyMode == "open" && s.workMode == "root") {
-                    kotlinx.coroutines.delay(2500)
-                    reconcileApplied()
+            combine(settings.settings, state) { s, st -> s to st }
+                .first { (s, st) ->
+                    s.autoReapply && s.reapplyMode == "open" && s.workMode == "root" &&
+                        st.rootGranted && st.apps.isNotEmpty() && st.liveDisabled.isNotEmpty()
                 }
-            }
+            reconcileApplied()
         }
     }
 
@@ -179,7 +186,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             e.components.count { c -> c !in liveSet && c.substringAfterLast('/') !in liveSet }
         }
         if (gap > 0) {
-            setMessage(appCtx.getString(R.string.vm_reconcile_gap, gap))
+            setMessage(qty(R.plurals.vm_reconcile_gap, gap, gap))
         }
     }
 
@@ -262,6 +269,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ledgerFailedNote: String
         get() = appCtx.getString(R.string.vm_ledger_write_failed)
 
+    /** 批己 J5：计数文案按数量取单复数（中文只有 other；英文分 one/other）。[n] 既是数量也是第一个格式参数 */
+    private fun qty(id: Int, n: Int, vararg args: Any): String = appCtx.resources.getQuantityString(id, n, *args)
+
     /** 0.32.1：应用路径的账本写失败——撤销本次刚写入的变更（设备与账本保持一致）并如实报告。
      *  此前提示"变更已生效但未记账，请重试"；pm 引擎下重试会把上一次未记账的禁用当成
      *  "原本已禁用"（写入前现场读分不清来源），之后整应用恢复会跳过它并声称非本工具设置。
@@ -300,7 +310,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun ledgerUndoneText(undone: Boolean, eng: Engine, affected: Int): String =
         if (undone) appCtx.getString(R.string.vm_apply_undone) else {
             val obj = if (eng == Engine.IFW) appCtx.getString(R.string.vm_undo_object_ifw)
-            else appCtx.getString(R.string.vm_undo_object_pm, maxOf(affected, 1))
+            else qty(R.plurals.vm_undo_object_pm, maxOf(affected, 1), maxOf(affected, 1))
             appCtx.getString(R.string.vm_apply_undo_incomplete, obj)
         }
 
@@ -322,7 +332,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setReapplyMode(tag: String) { viewModelScope.launch { settings.setReapplyMode(tag) } }
     fun setBackupEnabled(on: Boolean) { viewModelScope.launch { settings.setBackupEnabled(on) } }
 
-    /** 批X3（审查 R10/PN-02）：守护服务与三元组同步（幂等——重复 start/startForegroundService 无害） */
+    /** 批X3（审查 R10/PN-02）：守护服务与三元组同步（幂等——重复 start/startForegroundService 无害）。
+     *  批己 J1（外部审查 PR06）：服务的启停只经这里——设置流每次发射都按 [GuardPolicy.shouldRun] 判一次。 */
     private var guardRunning: Boolean? = null
     private fun syncGuardService(shouldRun: Boolean) {
         if (guardRunning == shouldRun) return
@@ -451,10 +462,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     Log.w("SdkPruner", "bulk: ledger write failed, rolled back ${undo.undone} of ${unrecorded.size} unrecorded package(s), engine=${exec.engine}")
                     val msg = (if (undo.leftover.isEmpty()) {
-                        if (recorded == 0) appCtx.getString(R.string.vm_bulk_rolled_back, undo.undone)
-                        else appCtx.getString(R.string.vm_bulk_rolled_back_partial, undo.undone, recorded)
-                    } else appCtx.getString(
-                        R.string.vm_bulk_rollback_incomplete, undo.leftover.size, undo.leftover.joinToString(", "), undo.undone
+                        if (recorded == 0) qty(R.plurals.vm_bulk_rolled_back, undo.undone, undo.undone)
+                        else qty(R.plurals.vm_bulk_rolled_back_partial, undo.undone, undo.undone, recorded)
+                    } else qty(
+                        R.plurals.vm_bulk_rollback_incomplete, undo.leftover.size,
+                        undo.leftover.size, undo.leftover.joinToString(", "), undo.undone
                     )) + backupSuffix(backup)
                     // 0.35.1（PR03）：回读范围 = 实际动过的包（已记账的 + 撤销掉的 + 撤销未完成的）
                     refreshAfterWrite(exec.touched)
@@ -480,7 +492,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     opCenter.record(
                         OperationKind.DISABLE_EVERYWHERE, plan.ruleId,
                         bulkItems,
-                        appCtx.getString(R.string.vm_sdk_everywhere_fail, rule.name, targets.size) + backupSuffix(backup),
+                        qty(R.plurals.vm_sdk_everywhere_fail, targets.size, rule.name, targets.size) + backupSuffix(backup),
                         planId = plan.planId,
                     )
                     return@withBusy ""
@@ -488,15 +500,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // 批G：批量写入后统一重读现场
                 refreshAfterWrite(exec.touched)
                 // 批HH1（S2）：批量结果记入 Operation——逐 app 条目（协议贯通，管理页结果行消费）
+                // 批己 J5：英文按数量分单复数——一句里有两个计数的拆成几段资源，中文拼起来与原文一致
                 val doneMsg = (if (exec.ok == targets.size)
-                    appCtx.getString(
-                        R.string.vm_sdk_everywhere_ok, rule.name, exec.ok, targets.size, exec.compWritten
-                    )
+                    qty(R.plurals.everywhere_ok_apps, targets.size, rule.name, exec.ok, targets.size) +
+                        qty(R.plurals.everywhere_ok_comps, exec.compWritten, exec.compWritten)
                 else
-                    appCtx.getString(
-                        R.string.vm_sdk_everywhere_partial, rule.name, exec.compWritten,
-                        targets.sumOf { it.componentCount } - exec.compWritten, exec.touched.size
-                    )) + backupSuffix(backup)
+                    qty(
+                        R.plurals.everywhere_partial_comps, exec.compWritten, rule.name, exec.compWritten,
+                        targets.sumOf { it.componentCount } - exec.compWritten
+                    ) + qty(R.plurals.everywhere_partial_apps, exec.touched.size, exec.touched.size) +
+                        appCtx.getString(R.string.everywhere_partial_tail)) + backupSuffix(backup)
                 report("sdk-everywhere", doneMsg)
                 val planned = targets.sumOf { it.componentCount }
                 opCenter.record(
@@ -598,7 +611,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     opCenter.record(
                         OperationKind.SET_SDK_FOR_APP, pkg,
                         comps.map { OperationItem(it, true, "") },
-                        appCtx.getString(R.string.vm_sdk_on_ok, comps.size) + backupSuffix(backup),
+                        qty(R.plurals.vm_sdk_on_ok, comps.size, comps.size) + backupSuffix(backup),
                     )
                     refreshAfterWrite(listOf(pkg))
                     return@withBusy ""
@@ -620,8 +633,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val sharers = app.matchedSdks
                         .filter { o -> o.ruleId != ruleId && o.matchedComponents.any { it in removed } }
                     if (sharers.isNotEmpty()) {
-                        return@withBusy appCtx.getString(
-                            R.string.sdk_off_shared, removed.size, sharers.first().name
+                        return@withBusy qty(
+                            R.plurals.sdk_off_shared, removed.size, removed.size, sharers.first().name
                         )
                     }
                 }
@@ -660,7 +673,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // 所在规则块带条件、没能移除的条目（引擎回执）
                 val conditional = r2.getOrNull()?.skipped.orEmpty()
                 val conditionalNote = if (conditional.isEmpty()) "" else
-                    appCtx.getString(R.string.sdk_off_conditional_kept, conditional.size)
+                    qty(R.plurals.sdk_off_conditional_kept, conditional.size, conditional.size)
                 if (acct.allFailed) {
                     // 真全失败：账本原样保留（恢复依据不丢），终态 Operation 如实呈现
                     if (perItem.isNotEmpty()) {
@@ -668,17 +681,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             OperationKind.SET_SDK_FOR_APP, pkg,
                             perItem.map { (c, ok) -> OperationItem(c, ok, if (ok) "" else OpReason.PM_RESTORE_FAILED) } +
                                 OperationItem("ifw", r2.isSuccess, if (r2.isSuccess) "" else OpReason.IFW_REMOVE_FAILED),
-                            appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size),
+                            qty(R.plurals.sdk_off_restore_failed, ownedTargets.size, ownedTargets.size),
                         )
                     } else if (!r2.isSuccess) {
                         opCenter.record(
                             OperationKind.SET_SDK_FOR_APP, pkg,
                             listOf(OperationItem("ifw", false, OpReason.IFW_REMOVE_FAILED)),
-                            appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size),
+                            qty(R.plurals.sdk_off_restore_failed, ownedTargets.size, ownedTargets.size),
                         )
                     }
                     refreshAfterWrite(listOf(pkg))
-                    return@withBusy appCtx.getString(R.string.sdk_off_restore_failed, ownedTargets.size)
+                    return@withBusy qty(R.plurals.sdk_off_restore_failed, ownedTargets.size, ownedTargets.size)
                 }
                 if (ledgerWrite {
                         applied.replaceBuckets(
@@ -689,7 +702,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     } != null) {
                     refreshAfterWrite(listOf(pkg))
-                    return@withBusy ledgerFailedNote
+                    return@withBusy ledgerFailedNote.trim()   // 批己：说明以空格开头（拼在结果后面用），单独成句时去掉
                 }
                 if (failedCount > 0) {
                     // 批W1：部分恢复——失败组件保持禁用并入可重试明细
@@ -720,10 +733,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val keptShared = hit.matchedComponents.count { it !in removedEffective && isLive(it) }
                 when {
                     restoredOwned == 0 && notOurs > 0 ->
-                        appCtx.getString(R.string.sdk_off_no_ownership, notOurs) + conditionalNote
+                        qty(R.plurals.sdk_off_no_ownership, notOurs, notOurs) + conditionalNote
                     restoredOwned > 0 && notOurs + keptShared > 0 ->
-                        appCtx.getString(R.string.sdk_off_partial, restoredOwned, notOurs + keptShared) + conditionalNote
-                    restoredOwned > 0 -> appCtx.getString(R.string.sdk_off_full, restoredOwned) + conditionalNote
+                        qty(R.plurals.sdk_off_partial, restoredOwned, restoredOwned, notOurs + keptShared) + conditionalNote
+                    restoredOwned > 0 -> qty(R.plurals.sdk_off_full, restoredOwned, restoredOwned) + conditionalNote
                     else -> conditionalNote
                 }
             }
@@ -946,22 +959,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setBackupKeep(v: Int) {
-        viewModelScope.launch { settings.setBackupKeep(v) }
+    /** 批己 J3（外部审查 PR08）：保存后读回——落盘值与要存的值一致才算保存，结果交给 [onDone]。
+     *  此前界面点“保存”立刻显示“已保存”，不等写入。 */
+    fun setBackupKeep(v: Int, onDone: ((Boolean) -> Unit)? = null) {
+        viewModelScope.launch {
+            val want = v.coerceIn(1, 99999)
+            val ok = runCatching {
+                settings.setBackupKeep(want)
+                settings.settings.first().backupKeep == want
+            }.getOrDefault(false)
+            onDone?.invoke(ok)
+        }
     }
 
-    /** 自动重应用总开关：关=停前台服务撤通知（A15+ 将收不到包事件），开=重启服务 */
+    /** 自动重应用总开关。服务的启停不在这里做：设置落盘后设置流发射，[syncGuardService] 按三项条件判定
+     *  （批己 J1，外部审查 PR06：此前一拨到开就无条件起服务，不看档位与工作模式，“打开时”档下
+     *  会闪出一条常驻通知再被服务的自检停掉）。 */
     fun setAutoReapply(on: Boolean) {
-        viewModelScope.launch {
-            settings.setAutoReapply(on)
-            val app = getApplication<Application>()
-            if (on) {
-                android.util.Log.d("SdkPruner", "vm.setAutoReapply: starting guard")
-                app.startForegroundService(Intent(app, RuleGuardService::class.java))
-            } else {
-                app.stopService(Intent(app, RuleGuardService::class.java))
-            }
-        }
+        viewModelScope.launch { settings.setAutoReapply(on) }
     }
 
     // ── 多源订阅管理 ─────────────────────────────────────────────
@@ -979,31 +994,87 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addSource(name: String, url: String, onDone: (Boolean, String) -> Unit) {
+    // ── 添加规则源（批己 J2，外部审查 PR07）──────────────────────────────
+    /** 添加规则源的表单。状态放在 VM 里并带身份（seq）：旋转不丢输入与“提交中”，每次打开都是新表单；
+     *  一次提交的结果只作用于提交它的那张表单。此前错误跟着页面保留（关掉重开，空表单上还挂着上次的
+     *  错误），提交中的请求回来时会把重新打开的对话框关掉。 */
+    data class SourceForm(
+        val seq: Int,
+        val name: String = "",
+        val url: String = "",
+        val submitting: Boolean = false,
+        val error: String? = null,
+    )
+    private var sourceFormSeq = 0
+    private val _sourceForm = MutableStateFlow<SourceForm?>(null)
+    val sourceForm: StateFlow<SourceForm?> = _sourceForm.asStateFlow()
+
+    fun openSourceForm() { _sourceForm.value = SourceForm(seq = ++sourceFormSeq) }
+
+    /** 关掉 [seq] 这一张；身份对不上（已经是关掉后重开的新表单）就不动 */
+    fun closeSourceForm(seq: Int) {
+        if (_sourceForm.value?.seq == seq) _sourceForm.value = null
+    }
+
+    /** 改输入——错误随之清掉（同一个错误再报一次时，界面上会重新显示） */
+    fun editSourceForm(seq: Int, name: String? = null, url: String? = null) {
+        _sourceForm.update { f ->
+            f?.takeIf { it.seq == seq }?.copy(name = name ?: f.name, url = url ?: f.url, error = null)
+        }
+    }
+
+    /** 提交。同一地址已有源（含官方源）时不新增第二条，改为刷新它、名称保留——此前按原文的哈希生成 id，
+     *  同一个地址换个写法就是两条，移除时两条一起消失。 */
+    fun submitSourceForm(onMessage: (String) -> Unit) {
+        val f = _sourceForm.value ?: return
+        if (f.submitting) return
+        val norm = SourceUrl.normalize(f.url) ?: return
+        _sourceForm.update { cur -> cur?.takeIf { it.seq == f.seq }?.copy(submitting = true, error = null) }
         viewModelScope.launch {
-            val id = "src_" + url.hashCode().let { if (it < 0) -it else it }
-            val result = withBusy("addsource") { rules.refreshSource(id, url) }
-            if (result.ok) {
-                val cur = _state.value.sources
-                val newList = cur + SettingsRepository.SubSource(
-                    id = id, name = name.ifBlank { url.substringAfter("//").substringBefore('/') },
-                    url = url, lastFetched = java.time.Instant.now().toString()
-                )
-                settings.setSources(newList)
-                // 批N1 修复：规则集已在 refreshSource→rebuild 更新，此处直接刷新 UI 态，
-                // 不等 settings collect 回流（collect 回调里 sourcesChanged 会再次 rescan，
-                // 与 refreshSource 内部的 rebuild 竞争曾致 ANR）
-                rescan()
+            val existing = _state.value.sources.firstOrNull { SourceUrl.normalize(it.url) == norm }
+            val now = java.time.Instant.now().toString()
+            val result = withBusy("addsource") {
+                if (existing == null) rules.refreshSource(SourceUrl.idFor(f.url), f.url.trim())
+                else rules.refreshSource(existing.id, existing.url)
             }
-            val m = subResultMessage(result)
+            val m = if (result.ok) {
+                if (existing == null) {
+                    val id = SourceUrl.idFor(f.url)
+                    // 批N1 修复：规则集已在 refreshSource→rebuild 更新，这里直接写注册表并刷新 UI 态，
+                    // 不等 settings collect 回流（collect 回调里 sourcesChanged 会再次 rescan，
+                    // 与 refreshSource 内部的 rebuild 竞争曾致 ANR）
+                    settings.setSources(
+                        _state.value.sources + SettingsRepository.SubSource(
+                            id = id,
+                            name = f.name.trim().ifBlank { f.url.trim().substringAfter("//").substringBefore('/') },
+                            url = f.url.trim(), lastFetched = now
+                        )
+                    )
+                } else {
+                    settings.updateSourceFetched(existing.id, now)
+                }
+                rescan()
+                if (existing == null) subResultMessage(result)
+                else appCtx.getString(R.string.vm_source_refreshed, existing.name)
+            } else subResultMessage(result)
             report("source", "${result.ok} | $m")
-            onDone(result.ok, m)
+            // 结果只回到提交它的那张表单：表单已关或已换了新的一张，就只走页面消息——不关别人的窗、
+            // 不往别人的表单里写错误
+            val cur = _sourceForm.value
+            if (cur != null && cur.seq == f.seq) {
+                if (result.ok) {
+                    _sourceForm.value = null
+                    onMessage(m)
+                } else {
+                    _sourceForm.update { it?.copy(submitting = false, error = m) }
+                }
+            } else onMessage(m)
         }
     }
 
     private fun subResultMessage(result: RuleSubscription.Result): String =
-        if (result.ok) appCtx.getString(
-            R.string.vm_sub_ok, result.entries,
+        if (result.ok) qty(
+            R.plurals.vm_sub_ok, result.entries, result.entries,
             result.version.ifEmpty { appCtx.getString(R.string.unknown) }
         ) else appCtx.getString(R.string.vm_sub_fail, failureText(result.error))
 
@@ -1049,7 +1120,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             // 部分未能还原（带计数，pm 账本保留）/ 归档不含 pm 状态记录（0.31.2 及更早的快照）
                             val base = when {
                                 report.pmOk -> appCtx.getString(R.string.vm_restore_backup_ok)
-                                report.pmInArchive -> appCtx.getString(R.string.vm_restore_backup_pm_partial, report.pmFailed)
+                                report.pmInArchive -> qty(R.plurals.vm_restore_backup_pm_partial, report.pmFailed, report.pmFailed)
                                 else -> appCtx.getString(R.string.vm_restore_backup_ifw_only)
                             }
                             if (ledgerFailed) base + ledgerFailedNote else base
@@ -1091,7 +1162,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 DisableEngine.clearIfwTransaction(appCtx).fold(
                     onSuccess = { n ->
                         ok = true
-                        appCtx.getString(R.string.vm_ifw_cleared, n)
+                        qty(R.plurals.vm_ifw_cleared, n, n)
                     },
                     onFailure = { appCtx.getString(R.string.vm_clear_fail, failureText(it.message)) }
                 )
@@ -1298,7 +1369,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 refreshAfterWrite(listOf(scanned.packageName))
                 if (ok) {
                     appCtx.getString(R.string.vm_restore_ok) +
-                        (if (skippedPre > 0) appCtx.getString(R.string.vm_restore_skip_pre, skippedPre) else "") +
+                        (if (skippedPre > 0) qty(R.plurals.vm_restore_skip_pre, skippedPre, skippedPre) else "") +
                         (if (ledgerFailed) ledgerFailedNote else "")
                 } else appCtx.getString(R.string.vm_restore_fail, failureText(r1.exceptionOrNull()?.message ?: r2.exceptionOrNull()?.message))
             }

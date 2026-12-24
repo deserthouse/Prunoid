@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -50,11 +51,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.deserthouse.prunoid.ui.operations.OperationKind
@@ -157,6 +164,20 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
     val categories = remember(app.matchedSdks) {
         app.matchedSdks.map { it.category }.distinct()
     }
+    // 批己 J4（外部审查 PR09）：筛选之外的已选——它们不在名单里，却会计入提交。此前的“全不选”只取消
+    // 看得见的，筛选之外留着的勾选照样随提交生效，确认框只报总数。这里把它们数出来并给名单
+    val visibleIds = remember(visibleSdks) { visibleSdks.map { it.ruleId }.toSet() }
+    val hiddenSelected = remember(selected, visibleIds) { selected - visibleIds }
+    val filterActive = catFilter != null || sdkQuery.isNotBlank()
+    var showHiddenList by remember { mutableStateOf(false) }
+    // 工具条收起时，名单可能正被看不见的条件筛着——在工具条上写明是哪个筛选
+    val filterCat = catFilter
+    val filterNote = when {
+        filterCat != null && sdkQuery.isNotBlank() -> stringResource(R.string.tools_filter_both, categoryLabel(filterCat), sdkQuery)
+        filterCat != null -> stringResource(R.string.tools_filter_cat, categoryLabel(filterCat))
+        sdkQuery.isNotBlank() -> stringResource(R.string.tools_filter_query, sdkQuery)
+        else -> ""
+    }
 
     // 量化确认摘要（以当前勾选与引擎为准）。
     // 批BB RV-08：单份执行计划——底栏计数/确认框/引擎写入/记账同源；
@@ -184,6 +205,8 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
     val excludedRisky = app.matchedSdks.count {
         it.safety == Safety.RISKY && it.ruleId !in selected
     }
+    // 批己 J4（外部审查 PR09）：所选里的风险项数——确认框先说它
+    val selRisky = selHits.count { it.safety == Safety.RISKY }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -347,13 +370,26 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                                     // M=当前引擎实际支持组件数（IFW 剔除 provider/native，与 Y2 记账口径同源）
                                     if (selected.isNotEmpty()) {
                                         Text(
-                                            stringResource(R.string.sel_count_line, selHits.size, effSelComponents.size),
+                                            pluralStringResource(R.plurals.sel_count_sdks, selHits.size, selHits.size) + " · " +
+                                                pluralStringResource(R.plurals.sel_count_comps, effSelComponents.size, effSelComponents.size),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 16.dp)
                                         )
+                                        // 批己 J4（外部审查 PR09）：有一部分已选不在当前筛选的名单里——点名，点一下看名单
+                                        if (hiddenSelected.isNotEmpty()) {
+                                            Text(
+                                                stringResource(R.string.hidden_selected_line, hiddenSelected.size),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { showHiddenList = true }
+                                                    .padding(horizontal = 16.dp)
+                                            )
+                                        }
                                         // 批FF-B1②（方案B S1）：规则库刷新后草稿过期——提示重审，不自动改选
                                         if (draftStale) {
                                             Text(
@@ -422,45 +458,81 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                             // 批丙 C2：“恢复”在本工具有记录时一直在；应用按钮随勾选出现，
                             // 与“恢复”并排时各占一半。二者都没有时这一行不占高度
                             if (showApply || hasRecord) {
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                                ) {
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = showApply,
-                                        enter = expandHorizontally() + fadeIn(),
-                                        exit = shrinkHorizontally() + fadeOut()
-                                    ) {
-                                        // 横向展开默认从右缘长出：按钮贴着并排的“恢复”出现，“恢复”随之让出位置
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth(if (hasRecord) 0.5f else 1f)
-                                                .padding(end = if (hasRecord) 12.dp else 0.dp)
+                                // 批丙 C2：“恢复”在本工具有记录时一直在；应用按钮随勾选出现，与“恢复”并排时各占一半。
+                                // 批己 J5：并排放不下时文字会折行（360dp·1.3 倍字体下“应用所选 N 项”折成两行、
+                                // 末行只剩“项”）——按实际量出的文字宽度决定并排还是上下各占一行，按钮文字一律不折
+                                val applyLabel = if (selected.isNotEmpty()) stringResource(R.string.apply_selected, selected.size)
+                                                 else stringResource(R.string.apply_rules)
+                                val restoreLabel = stringResource(R.string.restore)
+                                val textMeasurer = rememberTextMeasurer()
+                                val labelStyle = MaterialTheme.typography.labelLarge
+                                val applyTextPx = remember(applyLabel, labelStyle) {
+                                    textMeasurer.measure(AnnotatedString(applyLabel), labelStyle).size.width
+                                }
+                                val restoreTextPx = remember(restoreLabel, labelStyle) {
+                                    textMeasurer.measure(AnnotatedString(restoreLabel), labelStyle).size.width
+                                }
+                                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                    // 并排时“恢复”占一半，“应用所选”占一半再减 12dp 间隔。一枚按钮放得下 = 文字宽 +
+                                    // 左右内边距 48dp（进行中再加 24dp 的进度圈）不超过它分到的那一半。
+                                    // 只拿两枚的总宽去比整行宽度不够：每枚各自只有一半，2026-12-24 实测两枚的文字
+                                    // 都被按钮边界截掉（“Apply select”“应用所选 1 ”）
+                                    val padPx = with(LocalDensity.current) { 48.dp.roundToPx() }
+                                    val busyPx = with(LocalDensity.current) { (if (st.busy) 24.dp else 0.dp).roundToPx() }
+                                    val gapPx = with(LocalDensity.current) { 12.dp.roundToPx() }
+                                    val half = constraints.maxWidth / 2
+                                    val sideBySide = !hasRecord ||
+                                        (applyTextPx + padPx + busyPx + gapPx <= half && restoreTextPx + padPx <= half)
+                                    val applyButton: @Composable (Modifier) -> Unit = { m ->
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = showApply,
+                                            enter = expandHorizontally() + fadeIn(),
+                                            exit = shrinkHorizontally() + fadeOut()
                                         ) {
-                                            Button(
-                                                onClick = { showApplyConfirm = true },
-                                                enabled = !framework && !systemWarn && !st.busy && selected.isNotEmpty()
-                                                    && effSelComponents.isNotEmpty()
-                                                    && st.workMode.capabilities.disablePerApp && st.rootGranted,
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                if (st.busy) {
-                                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                                    Spacer(Modifier.width(8.dp))
+                                            // 横向展开默认从右缘长出：按钮贴着并排的“恢复”出现，“恢复”随之让出位置
+                                            Box(m) {
+                                                Button(
+                                                    onClick = { showApplyConfirm = true },
+                                                    enabled = !framework && !systemWarn && !st.busy && selected.isNotEmpty()
+                                                        && effSelComponents.isNotEmpty()
+                                                        && st.workMode.capabilities.disablePerApp && st.rootGranted,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    if (st.busy) {
+                                                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                                        Spacer(Modifier.width(8.dp))
+                                                    }
+                                                    Text(applyLabel, maxLines = 1, softWrap = false)
                                                 }
-                                                Text(if (selected.isNotEmpty()) stringResource(R.string.apply_selected, selected.size) else stringResource(R.string.apply_rules))
                                             }
                                         }
                                     }
-                                    if (hasRecord) {
+                                    val restoreButton: @Composable (Modifier) -> Unit = { m ->
                                         OutlinedButton(
                                             // 批D1：全量回滚补确认
                                             onClick = { showRestoreConfirm = true },
                                             enabled = !framework && !systemWarn && !st.busy
                                                 && st.workMode.capabilities.disablePerApp && st.rootGranted,
-                                            modifier = Modifier.weight(1f)
-                                        ) { Text(stringResource(R.string.restore)) }
+                                            modifier = m
+                                        ) { Text(restoreLabel, maxLines = 1, softWrap = false) }
+                                    }
+                                    if (sideBySide) {
+                                        Row(Modifier.fillMaxWidth()) {
+                                            applyButton(
+                                                Modifier
+                                                    .fillMaxWidth(if (hasRecord) 0.5f else 1f)
+                                                    .padding(end = if (hasRecord) 12.dp else 0.dp)
+                                            )
+                                            if (hasRecord) restoreButton(Modifier.weight(1f))
+                                        }
+                                    } else {
+                                        Column(Modifier.fillMaxWidth()) {
+                                            applyButton(Modifier.fillMaxWidth())
+                                            if (hasRecord) {
+                                                Spacer(Modifier.height(8.dp))
+                                                restoreButton(Modifier.fillMaxWidth())
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -586,12 +658,14 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                         selected = detailTab == 0,
                         onClick = { detailTab = 0 },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                    ) { Text(stringResource(R.string.view_sdk)) }
+                    // 批己 J5：页签标签一律单行——英文 “Components view” 在 360dp·1.3 倍字体下折成两行，
+                    // 两个页签高度不齐（英文标签同时改短，见 view_components）
+                    ) { Text(stringResource(R.string.view_sdk), maxLines = 1, softWrap = false) }
                     SegmentedButton(
                         selected = detailTab == 1,
                         onClick = { detailTab = 1 },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                    ) { Text(stringResource(R.string.view_components)) }
+                    ) { Text(stringResource(R.string.view_components), maxLines = 1, softWrap = false) }
                 }
             }
             if (detailTab == 0) {
@@ -621,9 +695,18 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                             Text(
                                 buildAnnotatedString {
                                     append(pluralStringResource(R.plurals.showing_sdks, visibleSdks.size, visibleSdks.size))
+                                    // 批己 J4（外部审查 PR09）：收起时写明生效中的筛选；筛选之外的已选给出数字，点一下看名单
+                                    if (!toolsOpen && filterNote.isNotEmpty()) {
+                                        append(" · ")
+                                        append(filterNote)
+                                    }
                                     append(" · ")
                                     withStyle(SpanStyle(color = noteColor, fontSize = noteSize.fontSize)) {
                                         append(stringResource(R.string.precheck_note))
+                                    }
+                                    if (hiddenSelected.isNotEmpty()) {
+                                        append(" · ")
+                                        append(hiddenSelectedLink(hiddenSelected.size) { showHiddenList = true })
                                     }
                                 },
                                 style = MaterialTheme.typography.labelMedium,
@@ -667,19 +750,25 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                                         )
                                     }
                                 }
-                                Row(
+                                // 批己 J4（外部审查 PR09）：三个动作把话说全。原来的“全不选”只取消看得见的，筛选之外
+                                // 留着的勾选照样随提交生效；现在它是“取消筛选内的勾选”，另给“清空全部勾选”。
+                                // 窄屏一行放不下时整体换行，按钮文字不折
+                                FlowRow(
                                     Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End,
-                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     TextButton(
-                                        onClick = { selected = selected + visibleSdks.map { it.ruleId }.toSet() },
+                                        onClick = { selected = selected + visibleIds },
                                         enabled = visibleSdks.isNotEmpty() && !st.busy
-                                    ) { Text(stringResource(R.string.select_all_filtered)) }
+                                    ) { Text(stringResource(R.string.select_all_filtered), maxLines = 1) }
                                     TextButton(
-                                        onClick = { selected = selected - visibleSdks.map { it.ruleId }.toSet() },
-                                        enabled = visibleSdks.isNotEmpty() && !st.busy
-                                    ) { Text(stringResource(R.string.select_none)) }
+                                        onClick = { selected = selected - visibleIds },
+                                        enabled = visibleSdks.any { it.ruleId in selected } && !st.busy
+                                    ) { Text(stringResource(R.string.select_none), maxLines = 1) }
+                                    TextButton(
+                                        onClick = { selected = emptySet() },
+                                        enabled = selected.isNotEmpty() && !st.busy
+                                    ) { Text(stringResource(R.string.select_clear_all), maxLines = 1) }
                                 }
                             }
                         }
@@ -775,6 +864,22 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                     )
                 }
                 } // 批HH3（S8）：else compRows 非空分支闭合
+            }
+            // 批己 J4（外部审查 PR09）：SDK 视图被筛空时说清原因并给出口——此前名单直接空着，只剩工具条上的数字
+            if (detailTab == 0 && visibleSdks.isEmpty() && filterActive) {
+                item(key = "sdk-empty") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            stringResource(R.string.sdk_empty_filtered),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = { catFilter = null; sdkQuery = "" }) { Text(stringResource(R.string.empty_clear)) }
+                    }
+                }
             }
             if (detailTab == 0) itemsIndexed(visibleSdks, key = { _, it -> it.ruleId }) { index, hit ->
                 val checked = hit.ruleId in selected
@@ -914,16 +1019,30 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
             },
             text = {
                 Column {
+                    // 批己 J4（外部审查 PR09）：先说所选里的风险项，再说将禁用什么；没勾选的风险项退到最后
+                    if (selRisky > 0) {
+                        Text(
+                            stringResource(R.string.confirm_selected_risky, selRisky, selHits.size),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
                     Text(
-                        // 批U（审查U-6）：分隔空格移进 excluded_line 资源（中文全角括号自带断句不需要半角空格）
                         stringResource(R.string.confirm_line, selHits.size, effSelComponents.size) +
-                            (if (excludedRisky > 0) stringResource(R.string.excluded_line, excludedRisky) else "") +
                             stringResource(R.string.engine_line, st.engine.name)
                     )
                     if (selBreakdown.isNotBlank()) {
                         Spacer(Modifier.height(4.dp))
                         Text(
                             selBreakdown,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (excludedRisky > 0) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            pluralStringResource(R.plurals.excluded_line, excludedRisky, excludedRisky),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -950,6 +1069,56 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                 TextButton(onClick = { showApplyConfirm = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
+    }
+
+    // 批己 J4（外部审查 PR09）：筛选之外的已选名单——点工具条或底栏上的数字打开。在这里可以一次清空全部勾选
+    if (showHiddenList) {
+        AlertDialog(
+            onDismissRequest = { showHiddenList = false },
+            title = { Text(stringResource(R.string.hidden_selected_title, hiddenSelected.size)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        stringResource(R.string.hidden_selected_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    app.matchedSdks.filter { it.ruleId in hiddenSelected }.forEach { h ->
+                        Text(h.name, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            categoryLabel(h.category),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selected = emptySet(); showHiddenList = false }) {
+                    Text(stringResource(R.string.select_clear_all), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showHiddenList = false }) { Text(stringResource(R.string.close)) }
+            }
+        )
+    }
+}
+
+/** 批己 J4（外部审查 PR09）：工具条里“筛选外已选 N”这个可点的片段 */
+@Composable
+private fun hiddenSelectedLink(n: Int, onClick: () -> Unit): AnnotatedString {
+    // 主题色只能在组合期取（buildAnnotatedString 的 lambda 不是组合作用域）
+    val linkColor = MaterialTheme.colorScheme.primary
+    return buildAnnotatedString {
+        withLink(
+            LinkAnnotation.Clickable(
+                tag = "hidden-selected",
+                styles = TextLinkStyles(style = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)),
+                linkInteractionListener = { onClick() },
+            )
+        ) { append(stringResource(R.string.hidden_selected_n, n)) }
     }
 }
 
@@ -1025,7 +1194,7 @@ private fun DetailHeaderCard(
                             if (liveN >= 0) append(" · ")
                             withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
                                 append(
-                                    stringResource(R.string.applied_line, e.components.size, e.engine) +
+                                    pluralStringResource(R.plurals.applied_line, e.components.size, e.components.size, e.engine) +
                                         if (e.at > 0) " · ${fmtTime(e.at)}" else ""
                                 )
                             }
@@ -1208,7 +1377,7 @@ private fun UnmatchedCard(
                                     // P1⑨：unmatched 只带前 20 组，组数超限时明示口径防"少报"误读
                                     if (groupsTruncated) {
                                         Text(
-                                            stringResource(R.string.unmatched_truncated, app.unmatched.size, app.unmatchedTotalGroups),
+                                            pluralStringResource(R.plurals.unmatched_truncated, app.unmatchedTotalGroups, app.unmatched.size, app.unmatchedTotalGroups),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.tertiary
                                         )

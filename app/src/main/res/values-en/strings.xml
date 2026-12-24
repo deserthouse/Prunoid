@@ -13,11 +13,11 @@
     <string name="badge_framework">Framework</string>
     <string name="badge_system">System</string>
     <string name="nav_sources_sub_snapshot">Built-in snapshot only · not fetched</string>
-    <string name="nav_sources_sub_fetched">%1$d rule sources · last fetched %2$s</string>
+<plurals name="nav_sources_sub_fetched"><item quantity="one">%1$d rule source · last fetched %2$s</item><item quantity="other">%1$d rule sources · last fetched %2$s</item></plurals>
     <string name="menu_library">SDK library</string>
     <string name="menu_settings">Settings</string>
     <string name="indexing">Indexing…</string>
-    <string name="list_summary">%1$s · %2$d with matched SDKs</string>
+<plurals name="list_summary"><item quantity="one">%1$s · %2$d with a matched SDK</item><item quantity="other">%1$s · %2$d with matched SDKs</item></plurals>
     <plurals name="list_apps_count"><item quantity="one">%d user app</item><item quantity="other">%d user apps</item></plurals>
     <string name="vm_no_root">No root: scanning works, blocking does not — open Magisk → Superuser → grant Prunoid, then reopen</string>
     <string name="search_hint">Search app / package / SDK</string>
@@ -25,16 +25,22 @@
     <string name="chip_show_system">System apps (read-only)</string>
     <string name="chip_hits_only">Matched only</string>
     <string name="empty_apps">Nothing to show</string>
+    <string name="empty_filter_only">No apps match the filters</string>
+    <string name="empty_only_system">No user apps. To see system apps, turn on “System apps” in the filter</string>
+    <string name="empty_clear_filters">Clear filters</string>
     <string name="empty_hint">Pull down to scan</string>
     <string name="empty_clear">Clear search &amp; filters</string>
     <string name="comp_empty">No matching components — adjust search or type filter</string>
     <string name="save">Save</string>
     <string name="backup_keep_saved">Saved</string>
+    <string name="backup_keep_saving">Saving…</string>
+    <string name="backup_keep_failed">Couldn’t save — try again</string>
     <string name="empty_no_match">No results</string>
     <string name="cd_applied">Rules applied</string>
     <string name="subscribe">Subscribe</string>
     <string name="cancel">Cancel</string>
     <string name="recovery_empty">No backups yet (created automatically before applying)</string>
+    <string name="recovery_empty_off">Backups are off — no restore points yet; with backup on, one is created before each apply</string>
     <string name="clear_ifw">Clear all IFW</string>
     <string name="restore_selected">Restore selected</string>
     <string name="close">Close</string>
@@ -47,11 +53,11 @@
     <string name="restore">Restore</string>
     <plurals name="detail_summary"><item quantity="one">v%1$s · %2$d SDK</item><item quantity="other">v%1$s · %2$d SDKs</item></plurals>
     <plurals name="detail_component_count"><item quantity="one">%1$d matched component</item><item quantity="other">%1$d matched components</item></plurals>
-    <string name="applied_line">%1$d components applied (%2$s)</string>
+<plurals name="applied_line"><item quantity="one">%1$d component applied (%2$s)</item><item quantity="other">%1$d components applied (%2$s)</item></plurals>
     <string name="ifw_desc">IFW: blocks components at the system framework level; the app is not notified and cannot re-enable them on its own (recommended)</string>
     <string name="pm_desc">pm disable: compatible, but the app may recover by itself</string>
     <string name="view_sdk">SDK view</string>
-    <string name="view_components">Components view</string>
+    <string name="view_components">Components</string>
     <string name="type_all">All types</string>
     <string name="type_activity">UI</string>
     <string name="type_service">Service</string>
@@ -63,35 +69,44 @@
         <item quantity="other">Showing %1$d SDKs</item>
     </plurals>
     <string name="select_all_filtered">Select all filtered</string>
-    <string name="select_none">Select none</string>
+    <string name="select_none">Deselect filtered</string>
+    <string name="select_clear_all">Clear all selections</string>
+    <string name="tools_filter_cat">Filter: %1$s</string>
+    <string name="tools_filter_query">Filter: “%1$s”</string>
+    <string name="tools_filter_both">Filter: %1$s · “%2$s”</string>
+    <string name="hidden_selected_n">%1$d selected outside the filter</string>
+    <string name="hidden_selected_line">%1$d selected outside the current filter — tap to view</string>
+    <string name="hidden_selected_title">Selected outside the filter (%1$d)</string>
+    <string name="hidden_selected_body">These SDKs are selected but not shown under the current filter; they are still part of “Apply selected”.</string>
+    <string name="sdk_empty_filtered">No SDKs match — adjust the search or category</string>
     <string name="cd_detail">Details</string>
     <string name="detail_tech">Technical details</string>
-    <string name="sel_count_line">%1$d SDK(s) · %2$d components selected</string>
     <string name="draft_stale">Rule set updated — this selection was made on an older version; review before applying</string>
     <string name="result_success">Success</string>
     <string name="result_partial">Partly completed</string>
     <string name="result_failed">Failed</string>
     <string name="result_unverified">Unverified</string>
     <string name="result_counts">%1$d ok · %2$d failed</string>
-    <string name="result_comp_counts">%1$d components written · %2$d failed</string>
+<plurals name="result_comp_counts"><item quantity="one">%1$d component written · %2$d failed</item><item quantity="other">%1$d components written · %2$d failed</item></plurals>
     <string name="reason_rolled_back">Ledger write failed; the change was rolled back</string>
     <string name="reason_rollback_incomplete">Ledger write failed; rollback incomplete</string>
-    <string name="reason_partial">%1$d of %2$d components written</string>
+<plurals name="reason_partial"><item quantity="one">%1$d of %2$d component written</item><item quantity="other">%1$d of %2$d components written</item></plurals>
     <string name="result_more">%1$d more not shown</string>
     <string name="result_retry">Restore selection and retry</string>
     <string name="manage_subtitle">Matched on %1$d apps</string>
-    <string name="manage_open">Manage %1$d apps</string>
+<plurals name="manage_open"><item quantity="one">Manage %1$d app</item><item quantity="other">Manage %1$d apps</item></plurals>
     <string name="manage_not_loaded">Not loaded</string>
     <string name="manage_protected">Protected app · read-only</string>
     <string name="cd_open_sheet">Open SDK archive</string>
     <string name="unmatched_total">Unrecognized components %1$d</string>
     <string name="unmatched_desc">Not in the rule base — selecting these for blocking is your own judgment; consider contributing a rule</string>
-    <string name="unmatched_truncated">Showing top %1$d of %2$d groups</string>
+<plurals name="unmatched_truncated"><item quantity="one">Showing top %1$d of %2$d group</item><item quantity="other">Showing top %1$d of %2$d groups</item></plurals>
     <string name="collapse">Collapse</string>
     <string name="expand">Expand</string>
     <string name="suspicious">Possibly ads/analytics</string>
-    <string name="confirm_line">Will disable %2$d components across %1$d SDKs</string>
-    <string name="excluded_line"> (%1$d risky SDKs not selected are out of scope)</string>
+    <string name="confirm_line">SDKs selected: %1$d · components to disable: %2$d</string>
+    <string name="confirm_selected_risky">Selected SDKs marked “risky to disable”: %1$d of %2$d</string>
+<plurals name="excluded_line"><item quantity="one">(%1$d risky SDK not selected is out of scope)</item><item quantity="other">(%1$d risky SDKs not selected are out of scope)</item></plurals>
     <string name="engine_line">, engine %1$s. With Backup &amp; restore enabled, a snapshot is taken before applying.</string>
     <string name="risk_continue">I understand the risk, continue</string>
     <string name="apply">Apply</string>
@@ -153,7 +168,8 @@
     <string name="engine_pm_body2">the disabled state also survives app updates. Useful for debugging IFW compatibility issues.</string>
     <string name="engines_note">Both engines only touch third-party app components; with Backup &amp; restore enabled, a snapshot is taken before applying. Recovery lives in Settings → Recovery &amp; emergency.</string>
     <string name="auto_title">Auto re-apply</string>
-    <string name="auto_summary">Re-disable SDK components after app install/update (foreground service + persistent notification)</string>
+    <string name="auto_summary">Re-disables SDK components after an app installs or updates; mode below</string>
+    <string name="auto_summary_off">Off — nothing is re-disabled or checked when Prunoid opens</string>
     <string name="auto_off_note1">Off: the foreground service is stopped. On Android 15+ the system skips install/update broadcasts to background apps,</string>
     <string name="auto_off_note2">so newly installed or updated apps will not be re-applied automatically — rescan and re-apply manually.</string>
     <string name="engine_default_title">Default engine</string>
@@ -178,30 +194,31 @@
     <string name="vm_scan_failed">Scan failed: %1$s</string>
     <string name="vm_source_builtin">The official source cannot be removed</string>
     <string name="vm_source_removed">Removed source “%1$s”</string>
+    <string name="vm_source_refreshed">Already added as “%1$s” — refreshed</string>
     <string name="vm_restore_backup_ok">Backup restored (IFW rules and pm component states both restored)</string>
     <string name="vm_restore_backup_fail">Restore failed: %1$s</string>
-    <string name="vm_ifw_cleared">Cleared %1$d IFW rule files</string>
+<plurals name="vm_ifw_cleared"><item quantity="one">Cleared %1$d IFW rule file</item><item quantity="other">Cleared %1$d IFW rule files</item></plurals>
     <string name="vm_clear_fail">Clear failed: %1$s</string>
     <string name="vm_need_root">Requires Root work mode and root access (Audit mode is read-only)</string>
     <string name="vm_forbidden">System app blocked by whitelist</string>
     <string name="vm_op_fail">Operation failed — retry (grant root if lost)</string>
     <string name="vm_no_targets">No component targets to apply</string>
     <string name="vm_apply_ok">%1$s rules applied: %2$d</string>
-    <string name="vm_ledger_write_failed"> (ledger write failed: the change is already in effect on the device but was not recorded — retry; if it keeps failing, check storage space)</string>
+    <string name="vm_ledger_write_failed">" (ledger write failed: the change is already in effect on the device but was not recorded — retry; if it keeps failing, check storage space)"</string>
     <string name="vm_apply_undone">Not applied: the ledger write failed and this change was rolled back, nothing was changed — retry; if it keeps failing, check storage space</string>
-    <string name="vm_bulk_rolled_back">Not completed: the ledger write failed and this change was rolled back (%1$d app(s)); nothing was changed — retry; if it keeps failing, check storage space</string>
-    <string name="vm_bulk_rolled_back_partial">Partly completed: %2$d app(s) recorded; the change was rolled back for the other %1$d app(s) whose ledger write failed, so device and ledger agree — retry</string>
-    <string name="vm_bulk_rollback_incomplete">Failed: the ledger write failed and the automatic rollback did not complete — %1$d app(s) still have unrecorded changes (%2$s); %3$d rolled back — retry, or roll back app by app with Restore / Clear all IFW</string>
+<plurals name="vm_bulk_rolled_back"><item quantity="one">Not completed: the ledger write failed and this change was rolled back (%1$d app); nothing was changed — retry; if it keeps failing, check storage space</item><item quantity="other">Not completed: the ledger write failed and this change was rolled back (%1$d apps); nothing was changed — retry; if it keeps failing, check storage space</item></plurals>
+<plurals name="vm_bulk_rolled_back_partial"><item quantity="one">Partly completed: %2$d recorded; the change was rolled back for the other %1$d app whose ledger write failed, so device and ledger agree — retry</item><item quantity="other">Partly completed: %2$d recorded; the change was rolled back for the other %1$d apps whose ledger write failed, so device and ledger agree — retry</item></plurals>
+<plurals name="vm_bulk_rollback_incomplete"><item quantity="one">Failed: the ledger write failed and the automatic rollback did not complete — %1$d app still has unrecorded changes (%2$s); %3$d rolled back — retry, or roll back app by app with Restore / Clear all IFW</item><item quantity="other">Failed: the ledger write failed and the automatic rollback did not complete — %1$d apps still have unrecorded changes (%2$s); %3$d rolled back — retry, or roll back app by app with Restore / Clear all IFW</item></plurals>
     <string name="vm_apply_undo_incomplete">Incomplete: the ledger write failed and the automatic rollback did not complete — %1$s may still be disabled and unrecorded — retry, or use Restore / Clear all IFW</string>
     <string name="vm_undo_object_ifw">entries in the IFW rule file</string>
-    <string name="vm_undo_object_pm">%1$d component(s)</string>
-    <string name="vm_apply_backup_failed"> (backup failed: no snapshot was taken for this operation)</string>
-    <string name="vm_apply_backup">(backup created automatically)</string>
-    <string name="vm_fail_suffix"> — failed: %1$s</string>
+<plurals name="vm_undo_object_pm"><item quantity="one">%1$d component</item><item quantity="other">%1$d components</item></plurals>
+    <string name="vm_apply_backup_failed">" (backup failed: no snapshot was taken for this operation)"</string>
+    <string name="vm_apply_backup">" (backup created automatically)"</string>
+    <string name="vm_fail_suffix">" — failed: %1$s"</string>
     <string name="vm_restore_ok">Restored (IFW rules removed + pm components restored)</string>
-    <string name="vm_restore_skip_pre">; skipped %1$d component(s) already disabled before (not set by this tool)</string>
+<plurals name="vm_restore_skip_pre"><item quantity="one">; skipped %1$d component already disabled before (not set by this tool)</item><item quantity="other">; skipped %1$d components already disabled before (not set by this tool)</item></plurals>
     <string name="vm_restore_fail">Failed: %1$s</string>
-    <string name="vm_sub_ok">Subscribed: %1$d rules (version %2$s)</string>
+<plurals name="vm_sub_ok"><item quantity="one">Subscribed: %1$d rule (version %2$s)</item><item quantity="other">Subscribed: %1$d rules (version %2$s)</item></plurals>
     <string name="vm_sub_fail">Subscription failed: %1$s</string>
     <string name="chip_applied">Applied</string>
     <string name="filter_safety">Safety</string>
@@ -223,19 +240,19 @@
     <string name="nav_about_sub">Version %1$s · project page · credits &amp; licenses</string>
     <string name="notif_perm_title">Notification permission</string>
     <string name="notif_perm_denied">Denied — tap to open system settings and allow</string>
-        <string name="stats_cat_total_line">%1$d hits in total (cross-app)</string>
-        <string name="stats_cats_more">Show remaining %1$d categories (%2$d hits)</string>
-        <string name="stats_summary_line">%1$d apps scanned (incl. system)</string>
+<plurals name="stats_cat_total_line"><item quantity="one">%1$d hit in total (cross-app)</item><item quantity="other">%1$d hits in total (cross-app)</item></plurals>
+<plurals name="stats_summary_line"><item quantity="one">%1$d app scanned (incl. system)</item><item quantity="other">%1$d apps scanned (incl. system)</item></plurals>
         <string name="stats_empty_title">No scan data yet</string>
-    <string name="exec_nav_sub">Default engine %1$s · auto re-apply %2$s</string>
+    <string name="exec_nav_sub">Default engine %1$s · auto re-apply: %2$s</string>
     <string name="exec_nav_sub_audit">Read-only auditing — engines and automation are configured in Root working mode</string>
     <string name="exec_audit_note">Audit mode is read-only: the disable engine and auto re-apply are configured in Root working mode.</string>
-    <string name="common_on">On</string>
-    <string name="common_off">Off</string>
+    <string name="auto_state_off">off</string>
+    <string name="auto_state_open">reconcile on open</string>
+    <string name="auto_state_realtime">realtime re-apply</string>
     <string name="stats_empty_body">Pull to scan from the Apps tab. Once scanned, hits, category distribution and rankings appear here.</string>
     <string name="stats_prefix_title">Top 5 unrecognized prefixes</string>
     <string name="stats_prefix_hint">Not in the rule base — blocking them is your own judgment; contributions welcome</string>
-    <string name="stats_prefix_count">%1$d components</string>
+<plurals name="stats_prefix_count"><item quantity="one">%1$d component</item><item quantity="other">%1$d components</item></plurals>
     <string name="about_github">GitHub project</string>
     <string name="about_ack_title">Acknowledgements &amp; licenses</string>
     <string name="about_ai_title">AI usage disclosure</string>
@@ -279,7 +296,7 @@
     <string name="err_cache_write">Failed to write the rule cache (existing rules kept)</string>
     <string name="err_unknown">Unknown error (see the result details)</string>
     <string name="err_unknown_with_detail">Unknown error (%1$s)</string>
-    <string name="vm_restore_backup_pm_partial">Backup restored: IFW rules are back; %1$d pm component state(s) could not be restored (the pm ledger is kept — use per-app restore)</string>
+<plurals name="vm_restore_backup_pm_partial"><item quantity="one">Backup restored: IFW rules are back; %1$d pm component state could not be restored (the pm ledger is kept — use per-app restore)</item><item quantity="other">Backup restored: IFW rules are back; %1$d pm component states could not be restored (the pm ledger is kept — use per-app restore)</item></plurals>
     <string name="vm_restore_backup_ifw_only">Backup restored: IFW rules only (this archive has no pm state record, so pm state was not restored)</string>
     <string name="vm_ledger_corrupted">Ledger corrupted (evidence kept) — reset it in Settings → Recovery &amp; emergency, then retry</string>
     <string name="live_line">On-device state (incl. non-Prunoid sources): %1$d disabled</string>
@@ -289,9 +306,7 @@
     <string name="easter_author_name">澪狼</string>
     <string name="easter_author_handle">@deserthouse</string>
     <string name="easter_author_en">Ling the Wolp</string>
-    <string name="vm_sdk_everywhere_ok">%1$s: applied to %2$d of %3$d matching apps, %4$d components written</string>
-    <string name="vm_sdk_everywhere_fail">%1$s: all %2$d app(s) failed to write (no components written)</string>
-    <string name="vm_sdk_everywhere_partial">%1$s: partially written — %2$d components applied, %3$d failed (across %4$d app(s)); failed items are not recorded as managed</string>
+<plurals name="vm_sdk_everywhere_fail"><item quantity="one">%1$s: the %2$d app failed to write (no components written)</item><item quantity="other">%1$s: all %2$d apps failed to write (no components written)</item></plurals>
     <string name="manage_result_current">Result for the current plan</string>
     <plurals name="result_view_all"><item quantity="one">View all %1$d item</item><item quantity="other">View all %1$d items</item></plurals>
     <string name="result_item_failed">failed</string>
@@ -299,30 +314,30 @@
     <string name="manage_result_history">Historical result — not the current plan (scope/engine/rules changed)</string>
     <string name="engine_entry_label">Disable engine</string>
     <string name="cd_engine_select">Choose disable engine</string>
-    <string name="manage_plan_line">Plan: %1$s · %2$d components · %3$s</string>
+<plurals name="manage_plan_line"><item quantity="one">Plan: %1$s · %2$d component · %3$s</item><item quantity="other">Plan: %1$s · %2$d components · %3$s</item></plurals>
     <string name="sheet_alias">Aliases</string>
-    <string name="backup_sheet_summary">%1$d restore point(s) · keeping up to %2$d</string>
+<plurals name="backup_sheet_summary"><item quantity="one">%1$d restore point · keeping up to %2$d</item><item quantity="other">%1$d restore points · keeping up to %2$d</item></plurals>
     <string name="backup_store_details">Storage details (how it works · path · notes)</string>
     <string name="backup_loading">Reading restore points…</string>
         <string name="backup_load_error">Failed to read restore points — reopen the sheet or check storage</string>
     <string name="retry">Retry</string>
     <string name="addsource_http_warning">Plain HTTP: rule contents can be read or tampered with in transit — add trusted sources only</string>
-    <string name="lib_filtered_count">Filtered results: %1$d SDKs</string>
+<plurals name="lib_filtered_count"><item quantity="one">Filtered results: %1$d SDK</item><item quantity="other">Filtered results: %1$d SDKs</item></plurals>
     <string name="manage_backup_title">Manage backups</string>
     <string name="manage_backup_sub">Restore points and retention (currently %1$d)</string>
     <string name="vm_plan_stale">Rules updated since confirmation — review the plan and confirm again</string>
-    <string name="vm_sdk_on_ok">Disabled %1$d component(s)</string>
-    <string name="sdk_off_full">Restored %1$d component(s) disabled by Prunoid</string>
-    <string name="sdk_off_partial">Restored %1$d Prunoid-managed item(s); %2$d kept (disabled by external sources)</string>
-    <string name="sdk_off_no_ownership">No change: %1$d component(s) are disabled, but this tool has no record of writing them, so there is nothing to restore</string>
-    <string name="sdk_off_conditional_kept">; %1$d other(s) sit in rules with conditions and were not removed</string>
-        <string name="sdk_off_shared">No change: %1$d component(s) still referenced by other SDK rules (e.g. %2$s), kept enabled</string>
-    <string name="sdk_off_restore_failed">Restore failed: %1$d item(s) could not be restored (kept disabled, retry available)</string>
+<plurals name="vm_sdk_on_ok"><item quantity="one">Disabled %1$d component</item><item quantity="other">Disabled %1$d components</item></plurals>
+<plurals name="sdk_off_full"><item quantity="one">Restored %1$d component disabled by Prunoid</item><item quantity="other">Restored %1$d components disabled by Prunoid</item></plurals>
+<plurals name="sdk_off_partial"><item quantity="one">Restored %1$d Prunoid-managed item; %2$d kept (disabled by external sources)</item><item quantity="other">Restored %1$d Prunoid-managed items; %2$d kept (disabled by external sources)</item></plurals>
+<plurals name="sdk_off_no_ownership"><item quantity="one">No change: %1$d component is disabled, but this tool has no record of writing it, so there is nothing to restore</item><item quantity="other">No change: %1$d components are disabled, but this tool has no record of writing them, so there is nothing to restore</item></plurals>
+<plurals name="sdk_off_conditional_kept"><item quantity="one">; %1$d other sits in rules with conditions and was not removed</item><item quantity="other">; %1$d others sit in rules with conditions and were not removed</item></plurals>
+<plurals name="sdk_off_shared"><item quantity="one">No change: %1$d component still referenced by other SDK rules (e.g. %2$s), kept enabled</item><item quantity="other">No change: %1$d components still referenced by other SDK rules (e.g. %2$s), kept enabled</item></plurals>
+<plurals name="sdk_off_restore_failed"><item quantity="one">Restore failed: %1$d item could not be restored (kept disabled, retry available)</item><item quantity="other">Restore failed: %1$d items could not be restored (kept disabled, retry available)</item></plurals>
     <string name="sdk_off_restore_partial">Partially restored: %1$d succeeded, %2$d failed (kept disabled, retry available)</string>
     <string name="manage_plan_summary">Hits %1$d · actionable %2$d · skipped %3$d</string>
     <string name="bulk_scope_all">All hits (%1$d)</string>
     <string name="bulk_scope_filtered">Filtered (%1$d)</string>
-    <string name="block_everywhere_confirm_plan">Will write %2$d component(s) across %1$d app(s) (engine %3$s); skipping %4$d: protected %5$d · system %6$d · no writable components %7$d. Restore anytime per app.</string>
+    <string name="block_everywhere_confirm_plan">Apps: %1$d · components to write: %2$d · engine %3$s. Skipping %4$d: protected %5$d · system %6$d · no writable components %7$d. Restore anytime per app.</string>
     <string name="manage_zero_plan">No actionable targets: all hits are protected/system or lack writable components</string>
     <string name="row_live_partial">partially disabled</string>
     <string name="row_live_full">fully disabled</string>
@@ -353,10 +368,10 @@
     <string name="sheet_apps_show_all">Show all %1$d apps</string>
     <string name="search_app_hint">Search app name or package</string>
     <string name="sheet_apps_title">Apps using this SDK (%1$d)</string>
-    <string name="sheet_app_disabled">%1$d/%2$d components disabled</string>
+<plurals name="sheet_app_disabled"><item quantity="one">%1$d/%2$d component disabled</item><item quantity="other">%1$d/%2$d components disabled</item></plurals>
     <string name="sheet_app_pending">Not disabled</string>
     <string name="sheet_apps_more">…%1$d more apps not listed</string>
-    <string name="vm_reconcile_gap">Reconcile: %1$d applied components not in effect on device (new components from updates?) — re-apply from the detail page</string>
+<plurals name="vm_reconcile_gap"><item quantity="one">Reconcile: %1$d applied component not in effect on device (new components from updates?) — re-apply from the detail page</item><item quantity="other">Reconcile: %1$d applied components not in effect on device (new components from updates?) — re-apply from the detail page</item></plurals>
     <string name="sec_workmode">Working mode</string>
     <string name="wm_root">Root</string>
     <string name="wm_audit">Audit only</string>
@@ -391,9 +406,8 @@
     <string name="guide_got_it">Got it</string>
     <string name="audit_badge">Read-only</string>
     <string name="uninstall_note">Before uninstalling, restore Prunoid-managed rules from each app detail. Uninstalling does not remove IFW rules. "Clear all IFW" also affects other tools; use it only for a global recovery.</string>
-<string name="badge_ads_push_short">%1$d ads · %2$d push</string>
 <string name="disable_selected_n">Disable selected (%1$d)</string>
-<string name="unmatched_confirm_body">Will disable %1$d groups of unidentified components (%2$d components) in "%3$s". Unverified — may break app functionality.</string>
+<string name="unmatched_confirm_body">Will disable unidentified components in "%3$s": %1$d groups, %2$d components. Unverified — may break app functionality.</string>
 <string name="remove_source_confirm">Remove source "%1$s"? Its cached rules will be cleared (built-in source unaffected).</string>
 <string name="block_everywhere_confirm">Writes IFW disable rules across %1$d apps in bulk (system/framework apps are skipped automatically); reversible anytime from each app\'s detail page.</string>
     <string name="cons_safe">Safe to disable — app keeps working normally</string>
@@ -408,4 +422,16 @@
     <string name="credit_libsu_desc">Apache-2.0 · root shell framework</string>
     <string name="search_sdk_in_app">Search SDKs in this app</string>
     <string name="matched_via">matched via SDK: %1$s</string>
+    <!-- 批己 J5：一句里有两个计数的拆成几段，各段按自己的数量分单复数 -->
+    <plurals name="sel_count_sdks"><item quantity="one">%1$d SDK selected</item><item quantity="other">%1$d SDKs selected</item></plurals>
+    <plurals name="sel_count_comps"><item quantity="one">%1$d component</item><item quantity="other">%1$d components</item></plurals>
+    <plurals name="stats_cats_more_n"><item quantity="one">Show remaining %1$d category</item><item quantity="other">Show remaining %1$d categories</item></plurals>
+    <plurals name="stats_cats_more_hits"><item quantity="one">" (%1$d hit)"</item><item quantity="other">" (%1$d hits)"</item></plurals>
+    <plurals name="everywhere_ok_apps"><item quantity="one">%1$s: applied to %2$d of %3$d matching app</item><item quantity="other">%1$s: applied to %2$d of %3$d matching apps</item></plurals>
+    <plurals name="everywhere_ok_comps"><item quantity="one">, %1$d component written</item><item quantity="other">, %1$d components written</item></plurals>
+    <plurals name="everywhere_partial_comps"><item quantity="one">%1$s: partially written — %2$d component applied, %3$d failed</item><item quantity="other">%1$s: partially written — %2$d components applied, %3$d failed</item></plurals>
+    <plurals name="everywhere_partial_apps"><item quantity="one">" (across %1$d app)"</item><item quantity="other">" (across %1$d apps)"</item></plurals>
+    <string name="everywhere_partial_tail">; failed items are not recorded as managed</string>
+    <plurals name="badge_ads_n"><item quantity="one">%1$d ad</item><item quantity="other">%1$d ads</item></plurals>
+    <plurals name="badge_push_n"><item quantity="one">%1$d push</item><item quantity="other">%1$d push</item></plurals>
 </resources>

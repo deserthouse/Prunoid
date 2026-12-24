@@ -29,7 +29,8 @@ class DetailCompactGuardTest {
         assertTrue("摘要走复数资源", "R.plurals.detail_summary, app.matchedSdks.size, versionName, app.matchedSdks.size" in header)
         assertFalse("摘要不再带已识别组件数", "app.matchedSdks.sumOf { it.matchedComponents.size }),\n                                    style = MaterialTheme.typography.labelMedium" in header)
         assertTrue("现场口径（含本工具外来源）这句保留", "R.string.live_line, liveN" in header)
-        assertTrue("本工具管理的记录保留", "R.string.applied_line, e.components.size, e.engine" in header)
+        // 批己 J5：计数文案改走复数资源（英文 “1 component applied”）
+        assertTrue("本工具管理的记录保留", "R.plurals.applied_line, e.components.size, e.components.size, e.engine" in header)
         // 两项事实并成一段：有才占高度
         assertTrue("if (liveN >= 0 || appliedEntry != null) {" in header)
         // 技术详情的开关挪到行尾，标签还在（读屏仍读得出“技术详情”）
@@ -43,7 +44,8 @@ class DetailCompactGuardTest {
         val text = kotlin("ui/DetailScreen.kt")
         val from = text.indexOf("item(key = \"tools\")")
         val tools = text.substring(from, text.indexOf("if (detailTab == 1) {", from))
-        assertTrue("工具条之后才是组件视图", tools.length in 1..6000)
+        // 批己 J4（PR09）：工具条多了“取消筛选内的勾选 / 清空全部勾选”两个动作与筛选外已选的提示，上限放宽
+        assertTrue("工具条之后才是组件视图", tools.length in 1..8000)
         assertTrue("同一段文字里既有计数也有说明", "R.plurals.showing_sdks, visibleSdks.size, visibleSdks.size" in tools && "R.string.precheck_note" in tools)
         assertEquals("说明只出现一次（不再另起一行）", 1, Regex("R\\.string\\.precheck_note").findAll(tools).count())
         // 英文这句并进同一行后要在常规宽度下收得住：原句 46 个字符会折出只剩一个词的第二行（2026-12-13 实测）

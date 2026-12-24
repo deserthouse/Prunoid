@@ -121,7 +121,7 @@ fun StatsScreen(vm: AppViewModel, modifier: Modifier = Modifier, onOpenSdk: (Str
                     Column {
                         Text(stringResource(R.string.stats_title), style = MaterialTheme.typography.titleLarge)
                         Text(
-                            stringResource(R.string.stats_summary_line, st.apps.size),
+                            pluralStringResource(R.plurals.stats_summary_line, st.apps.size, st.apps.size),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -197,7 +197,7 @@ fun StatsScreen(vm: AppViewModel, modifier: Modifier = Modifier, onOpenSdk: (Str
                 Text(stringResource(R.string.stats_cat_title), style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    stringResource(R.string.stats_cat_total_line, catTotal),
+                    pluralStringResource(R.plurals.stats_cat_total_line, catTotal, catTotal),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -242,7 +242,8 @@ fun StatsScreen(vm: AppViewModel, modifier: Modifier = Modifier, onOpenSdk: (Str
                 if (restCount > 0) {
                     TextButton(onClick = { showAllCats = true }) {
                         Text(
-                            stringResource(R.string.stats_cats_more, restCount, restSum),
+                            pluralStringResource(R.plurals.stats_cats_more_n, restCount, restCount) +
+                                pluralStringResource(R.plurals.stats_cats_more_hits, restSum, restSum),
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
@@ -313,7 +314,7 @@ fun StatsScreen(vm: AppViewModel, modifier: Modifier = Modifier, onOpenSdk: (Str
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                stringResource(R.string.stats_prefix_count, n),
+                                pluralStringResource(R.plurals.stats_prefix_count, n, n),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

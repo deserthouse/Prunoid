@@ -25,7 +25,7 @@ object AutoReapply {
     /** 批X3：每次执行前复核最新三元组——模式切换后旧 receiver/服务不得继续写入 */
     fun configAllows(context: Context): Boolean = runBlocking {
         val s = SettingsRepository(context).settings.first()
-        s.autoReapply && s.workMode == "root" && s.reapplyMode == "realtime"
+        GuardPolicy.shouldRun(s)
     }
 
     fun process(context: Context, pkg: String) = runBlocking(Dispatchers.IO) {

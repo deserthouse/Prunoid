@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -253,7 +254,7 @@ fun SdkArchiveSheet(
                                 enabled = onOpenManage != null && userApps.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(stringResource(R.string.manage_open, userApps.size))
+                                Text(pluralStringResource(R.plurals.manage_open, userApps.size, userApps.size))
                             }
                         }
                     }

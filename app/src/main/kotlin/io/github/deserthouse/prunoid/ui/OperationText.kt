@@ -2,6 +2,7 @@ package io.github.deserthouse.prunoid.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import io.github.deserthouse.prunoid.R
 import io.github.deserthouse.prunoid.core.engine.BulkPlanExecutor
 import io.github.deserthouse.prunoid.core.engine.EngineErrorKind
@@ -29,7 +30,7 @@ fun operationLabel(op: Operation): String = stringResource(
 @Composable
 fun operationTitle(op: Operation): String {
     val counts = if (op.compWritten > 0)
-        stringResource(R.string.result_comp_counts, op.compWritten, op.compFailed)
+        pluralStringResource(R.plurals.result_comp_counts, op.compWritten, op.compWritten, op.compFailed)
     else
         stringResource(R.string.result_counts, op.okCount, op.failCount)
     return operationLabel(op) + " · " + counts
@@ -53,8 +54,10 @@ fun operationDetailText(detail: String): String {
         head == OpReason.IFW_REMOVE_FAILED -> stringResource(EngineErrorKind.IFW_REMOVE.res)
         head == OpReason.PROTECTED -> stringResource(EngineErrorKind.SYSTEM_BLOCKED.res)
         partial != null ->
-            stringResource(
-                R.string.reason_partial,
+            // 批己 J5：单复数看总数（“1 of 1 component”“1 of 3 components”）
+            pluralStringResource(
+                R.plurals.reason_partial,
+                partial.groupValues[2].toIntOrNull() ?: 0,
                 partial.groupValues[1].toIntOrNull() ?: 0,
                 partial.groupValues[2].toIntOrNull() ?: 0,
             )
