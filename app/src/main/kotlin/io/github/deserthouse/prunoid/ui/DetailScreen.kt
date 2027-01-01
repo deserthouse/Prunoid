@@ -331,7 +331,9 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                                             // 批V2（ME-03）：共享失败行构件（HH3 矢量图标方案收编为共享件）
                                             FailureItemRow(f)
                                         }
-                                        if (fails.size > 3) {
+                                        // 批戊（E4 / 外部审查 PR05）：有失败就给全量明细入口——此前“超过三条”才出现，
+                                        // 一到三条时折叠区显示的就是全部，但没法滚动着看、也没法单独核对某一条
+                                        if (fails.isNotEmpty()) {
                                             // 批U2（C05）：截断改全量明细入口（共享 OpResultSheet）
                                             TextButton(onClick = { showResultSheet = true }) {
                                                 Text(

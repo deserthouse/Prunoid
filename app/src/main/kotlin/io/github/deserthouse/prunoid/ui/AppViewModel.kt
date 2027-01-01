@@ -621,11 +621,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 //   ① PM 只撤本桶实际负责且非 preExisting 的部分（仅 IFW 管理时不动 PM）；
                 //   ② 共享命中被其他 SDK 仍引用时保留（关闭 A 不破坏 B）；
                 //   ③ 移除的组件按桶过滤后整体替换。
-                val removed = hit.matchedComponents.toSet()
-                val retainedByOthers = hit.matchedComponents.filter { c ->
-                    app.matchedSdks.any { o -> o.ruleId != ruleId && o.matchedComponents.contains(c) }
-                }.toSet()
-                val removedEffective = removed - retainedByOthers
+                // 批戊（E5）：目标集由 RestoreAccounting.sdkOffTargets 推导——管理页应用行上的
+                // “本工具可恢复 N”读的是同一个函数，行上写多少、这里就恢复多少
+                val targets = RestoreAccounting.sdkOffTargets(
+                    matched = hit.matchedComponents,
+                    matchedByOthers = app.matchedSdks.filter { o -> o.ruleId != ruleId }.flatMap { it.matchedComponents },
+                    entry = prev,
+                )
+                val removed = targets.removed
+                val removedEffective = targets.effective
                 // 批J4：共享所有权关闭——组件仍被其它 SDK 规则引用（批BB RV-03 语义②保留为
                 // 正确行为），但全共享时走静默，用户视角形似开关失灵（heytap 双规则共罩实测）。
                 // 就地点名仍引用的规则；设备侧本就无差异，不再空跑引擎与账本改写
@@ -639,12 +643,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 val pmBucket = prev?.pm
-                val pmTargets = removedEffective.filter { c ->
-                    pmBucket?.components?.contains(c) == true && c !in pmBucket.preExisting.toSet()
-                }
+                val pmTargets = targets.pmTargets
                 // 0.35.1（PR01）：IFW 只把账本里可证由本工具新增的条目交给引擎
-                val ifwOwned = RestoreAccounting.ifwOwned(prev?.ifw)
-                val ifwRemove = removedEffective.filter { it in ifwOwned }
+                val ifwOwned = targets.ifwOwned
+                val ifwRemove = targets.ifwRemove
                 // 批FF-B1①：pm enable 逐项执行（失败明细进 Operation）；账本语义保持原子——
                 // 任一失败=整体失败不删账本（保留重试依据，批X2 RV 语义）
                 // 0.33.1：按写入前状态还原（默认态回默认态、显式启用回启用；旧账本无记录=启用）
@@ -743,14 +745,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // 0.35.1：开启路径也落 op-result（与关闭对称）——账本写失败撤销后的提示靠它断言
             if (msg.isNotBlank()) { report(if (on) "sdk-on" else "sdk-off", msg); onDone(msg) }
         }
-    }
-
-    /** 档案卡开关状态：该 app 现场禁用集与该 SDK 命中组件有交集 = on。
-     *  批EE5（六审 B05）：三态——live 未加载=null（UI 据此中性禁用，不再伪装"未禁用"）；无命中=false */
-    fun sdkEnabledFor(app: ScannedApp, ruleId: String): Boolean? {
-        val hit = app.matchedSdks.firstOrNull { it.ruleId == ruleId } ?: return false
-        val live = _state.value.liveDisabled[app.packageName] ?: return null
-        return hit.matchedComponents.any { c -> live.any { it == c || it == app.packageName + "/" + c } }
     }
 
     /** 批L4：禁用勾选的未识别组件（IFW 按类型分组；记 applied 供恢复）。

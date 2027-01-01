@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import io.github.deserthouse.prunoid.ui.AppDetailScreen
 import io.github.deserthouse.prunoid.ui.AppListScreen
 import io.github.deserthouse.prunoid.ui.AppViewModel
+import io.github.deserthouse.prunoid.ui.ManageSearch
 import io.github.deserthouse.prunoid.ui.SdkLibraryScreen
 import io.github.deserthouse.prunoid.ui.SdkPrunerTheme
 import io.github.deserthouse.prunoid.ui.SettingsScreen
@@ -144,9 +145,11 @@ fun SdkPrunerApp() {
     val libListState = androidx.compose.runtime.saveable.rememberSaveable(
         saver = androidx.compose.foundation.lazy.LazyListState.Saver
     ) { androidx.compose.foundation.lazy.LazyListState() }
-    // 批M5（F04）：管理页查询按 ruleId 隔离保存——管理往返不丢
-    val manageQueries = androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf<Map<String, String>>(emptyMap())
+    // 批M5（F04）→批戊（E2 / 外部审查 PR04，2027-01）：管理页的检索状态按 ruleId 隔离保存，查询词与范围成对——
+    // 此前只在这里存查询词、范围留在页面里随页面销毁，离开再进来时词还在、范围却回到“全部命中”，
+    // 名单只剩筛出的几行、计划却按全部命中算。进入管理页时清掉该 ruleId 的旧状态（页面存续期间重建不丢）。
+    val manageSearch = androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf<Map<String, ManageSearch>>(emptyMap())
     }
     // 批FF-B1③/B3（AA3）：SDK 管理目的地路由（从库页档案卡入口进入）
     var manageRuleId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -176,12 +179,25 @@ fun SdkPrunerApp() {
         val navApp = nav.selectedPkg?.let { pkg -> st.apps.firstOrNull { it.packageName == pkg } }
         when {
             nav.inSettings -> SettingsScreen(vm, onBack = { inSettings = false })
-            nav.manageRuleId != null -> SdkManageScreen(
-                vm, nav.manageRuleId,
-                query = manageQueries.value[nav.manageRuleId] ?: "",
-                onQueryChange = { q -> manageQueries.value = manageQueries.value + (nav.manageRuleId to q) },
-                onBack = { manageRuleId = null },
-            )
+            nav.manageRuleId != null -> {
+                val id = nav.manageRuleId
+                val search = manageSearch.value[id] ?: ManageSearch()
+                SdkManageScreen(
+                    vm, id,
+                    query = search.text,
+                    allScope = search.allScope,
+                    // 回调里按当时的值算，不用组合时捕获的 search——连续输入时两次变化可能落在同一帧
+                    onQueryChange = { q ->
+                        manageSearch.value = manageSearch.value +
+                            (id to ManageSearch.edited(manageSearch.value[id] ?: ManageSearch(), q))
+                    },
+                    onScopeChange = { all ->
+                        manageSearch.value = manageSearch.value +
+                            (id to (manageSearch.value[id] ?: ManageSearch()).copy(allScope = all))
+                    },
+                    onBack = { manageRuleId = null },
+                )
+            }
             navApp != null -> AppDetailScreen(navApp, vm, onBack = { selectedPkg = null })
             else -> Scaffold(
             bottomBar = {
@@ -233,8 +249,10 @@ fun SdkPrunerApp() {
                             listState = libListState,
                             pendingRuleId = pendingLibQuery,
                             onConsumePendingRule = { pendingLibQuery = null },
+                            // 批戊（E2）：进入时清掉这个 ruleId 上次的检索状态——词与范围只在页面存续期间有效。
+                            // 不在离开时清：退场动画里的旧页面还会按 ruleId 读它，清了会闪一下未筛选的名单
                             onOpenManage = {
-                                manageQueries.value = manageQueries.value + (it to (manageQueries.value[it] ?: ""))
+                                manageSearch.value = manageSearch.value - it
                                 manageRuleId = it
                             },
                         )

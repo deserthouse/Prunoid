@@ -103,9 +103,11 @@ internal object BulkPlanExecutor {
     }
 
     /** 0.33.1：结果卡条目。失败/部分失败的应用在原因后逐行列出失败组件（明细底表可见）；
-     *  超过 [max] 个只列前 [max] 个并标出剩余数（默认 60——覆盖常见规则集，如穿山甲 51 个组件）。
-     *  成功条目的 detail 保持为空。 */
-    fun resultItem(res: TargetResult, max: Int = 60): OperationItem {
+     *  超过 [max] 个只列前 [max] 个并标出剩余数。默认 200（批戊 E4 / 外部审查 PR05：原为 60——单个应用里
+     *  同一规则的失败组件可能超过 60 个，此前第 61 个起在界面上哪儿都看不到；现在明细按应用分组、全部列出）。
+     *  成功条目的 detail 保持为空。
+     *  批戊 E4：条目带上该应用实际写入的组件数（[OperationItem.count]），回执按应用分组时显示。 */
+    fun resultItem(res: TargetResult, max: Int = 200): OperationItem {
         val failed = res.failedComponents
         val detail = if (res.ok || failed.isEmpty()) res.detail else buildString {
             append(res.detail)
@@ -113,7 +115,7 @@ internal object BulkPlanExecutor {
             failed.take(max.coerceAtLeast(1)).joinTo(this, "\n")
             if (failed.size > max) append("\n… +").append(failed.size - max)
         }
-        return OperationItem(res.pkg, res.ok, detail)
+        return OperationItem(res.pkg, res.ok, detail, count = res.compWritten)
     }
 
     // ── 0.33.1：账本写失败后的批量撤销 ────────────────────────────────────

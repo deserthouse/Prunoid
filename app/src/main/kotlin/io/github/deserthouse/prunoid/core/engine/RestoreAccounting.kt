@@ -53,6 +53,37 @@ internal object RestoreAccounting {
         return SdkOffResult(owned, restoredOwned, owned.size - restoredOwned, ifwRestored, pmRestored)
     }
 
+    /** 批戊（E5）：关闭某个 SDK 时，真正会交给引擎去恢复的组件。管理页应用行上的“本工具可恢复 N”与
+     *  关闭路径（[io.github.deserthouse.prunoid.ui.AppViewModel.setSdkForApp] 的 off 分支）必须同源——
+     *  行上写多少、点下去就恢复多少。
+     *  - [matched]：该 SDK 在这个应用里命中的组件；[matchedByOthers]：同一应用里其他 SDK 规则命中的组件；
+     *  - 仍被其他规则引用的组件不算（关闭 A 不能破坏 B，批BB RV-03 语义②）；
+     *  - PM 桶只算本工具负责、且非外部预存的；IFW 只算账本可证由本工具新增的（[ifwOwned]）。 */
+    data class SdkOffTargets(
+        val removed: Set<String>,
+        val effective: Set<String>,
+        val pmTargets: List<String>,
+        val ifwOwned: Set<String>,
+        val ifwRemove: List<String>,
+    ) {
+        /** 点“恢复”会去动的组件（两个桶的并集） */
+        val restorable: Set<String> get() = ifwRemove.toSet() + pmTargets
+    }
+
+    fun sdkOffTargets(
+        matched: Collection<String>,
+        matchedByOthers: Collection<String>,
+        entry: AppliedRulesStore.AppliedEntry?,
+    ): SdkOffTargets {
+        val removed = matched.toSet()
+        val effective = removed - matchedByOthers.toSet()
+        val pm = entry?.pm
+        val pmTargets = if (pm == null) emptyList()
+        else effective.filter { c -> c in pm.components && c !in pm.preExisting }
+        val ifwOwned = ifwOwned(entry?.ifw)
+        return SdkOffTargets(removed, effective, pmTargets, ifwOwned, effective.filter { it in ifwOwned })
+    }
+
     /** 本次操作新造成的禁用 = 执行成功集里、写前现场并未停用的组件（账本写失败时据此撤销） */
     fun newlyDisabled(okComps: Collection<String>, disabledBefore: Set<String>): List<String> =
         okComps.filter { it !in disabledBefore }.distinct()

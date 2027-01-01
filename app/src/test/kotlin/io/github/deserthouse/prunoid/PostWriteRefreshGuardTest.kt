@@ -45,8 +45,11 @@ class PostWriteRefreshGuardTest {
     @Test
     fun `IFW 只动账本可证归属的条目`() {
         val text = vm()
-        // 单行关闭：扫描命中的组件先与账本取交，没有记录的不交给引擎
-        assertTrue("val ifwRemove = removedEffective.filter { it in ifwOwned }" in text)
+        // 单行关闭：扫描命中的组件先与账本取交，没有记录的不交给引擎。
+        // 批戊（E5）：目标集收进 RestoreAccounting.sdkOffTargets——管理页行上的“本工具可恢复 N”读同一个函数
+        assertTrue("val targets = RestoreAccounting.sdkOffTargets(" in text)
+        assertTrue("val ifwRemove = targets.ifwRemove" in text)
+        assertTrue("val pmTargets = targets.pmTargets" in text)
         assertTrue("engine.removeIfwTracked(pkg, ifwRemove.toSet())" in text)
         assertTrue("RestoreAccounting.SdkOffInput(ifwRemove, ifwOwned, pmTargets, perItem, r2.isSuccess)" in text)
         // 整应用恢复同理

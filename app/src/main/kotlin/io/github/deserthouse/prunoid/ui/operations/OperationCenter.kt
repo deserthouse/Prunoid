@@ -13,8 +13,9 @@ enum class OperationKind { APPLY, RESTORE, DISABLE_EVERYWHERE, SET_SDK_FOR_APP, 
 
 enum class OperationOutcome { SUCCESS, PARTIAL, FAILED, UNVERIFIED }
 
-/** 逐项结果：一个组件（或一个应用/一个子任务）的一次写入成败。 */
-data class OperationItem(val target: String, val ok: Boolean, val detail: String = "")
+/** 逐项结果：一个组件（或一个应用/一个子任务）的一次写入成败。
+ *  [count]（批戊 E4）：按应用计的批量条目里，该应用实际写入并记账的组件数——回执按应用分组时显示“· N 个组件”。 */
+data class OperationItem(val target: String, val ok: Boolean, val detail: String = "", val count: Int = 0)
 
 /** 已完结操作记录（B2 起补 RUNNING/READING_LIVE 中间态与进度上报）。 */
 data class Operation(

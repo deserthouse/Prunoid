@@ -65,3 +65,22 @@ fun operationDetailText(detail: String): String {
     }
     return text + if (nl < 0) "" else detail.substring(nl)
 }
+
+/** 批戊（E4 / 外部审查 PR05）：“复制完整清单”用的纯文本——每个应用一行结局，下面缩进列出没写成的组件。
+ *  页面里的回执最多列 [Receipt.INLINE_MAX] 行失败组件，明细底表里逐行列全；复制出来的始终是全量。 */
+@Composable
+fun receiptPlainText(model: Receipt.Model, labelOf: (String) -> String): String {
+    val sb = StringBuilder()
+    for (l in model.recorded + model.undone + model.incomplete + model.failed) {
+        sb.append(labelOf(l.pkg)).append(" (").append(l.pkg).append(") · ")
+        if (l.kind == Receipt.Kind.RECORDED && !l.hasFailures) {
+            sb.append(pluralStringResource(R.plurals.receipt_comps_only, l.components, l.components))
+        } else {
+            sb.append(operationDetailText(l.reason))
+        }
+        sb.append('\n')
+        for (c in l.failed) sb.append("    ").append(c).append('\n')
+        if (l.remainder > 0) sb.append("    … +").append(l.remainder).append('\n')
+    }
+    return sb.toString()
+}

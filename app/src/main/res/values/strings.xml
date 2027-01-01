@@ -103,9 +103,7 @@
     <string name="reason_rolled_back">账本写入失败，本次变更已撤销</string>
     <string name="reason_rollback_incomplete">账本写入失败，撤销未完成</string>
 <plurals name="reason_partial"><item quantity="other">已写入 %1$d/%2$d 个组件</item></plurals>
-    <string name="result_more">另有 %1$d 项未列出</string>
     <string name="result_retry">恢复当时选择并重试</string>
-    <string name="manage_subtitle">在机命中 %1$d 个应用</string>
 <plurals name="manage_open"><item quantity="other">管理 %1$d 个应用</item></plurals>
     <string name="manage_not_loaded">未加载</string>
     <string name="manage_protected">受保护应用 · 只读</string>
@@ -343,7 +341,6 @@
     <string name="manage_result_history">历史结果——非当前计划（范围/引擎/规则已变化）</string>
     <string name="engine_entry_label">禁用引擎</string>
     <string name="cd_engine_select">选择禁用引擎</string>
-<plurals name="manage_plan_line"><item quantity="other">计划：%1$s · %2$d 个组件 · %3$s</item></plurals>
     <string name="sheet_alias">别名</string>
 <plurals name="backup_sheet_summary"><item quantity="other">%1$d 份恢复点 · 保留上限 %2$d 份</item></plurals>
     <string name="backup_store_details">存储详情（机制 · 路径 · 说明）</string>
@@ -363,15 +360,50 @@
 <plurals name="sdk_off_shared"><item quantity="other">未作更改：%1$d 项组件仍被其它 SDK 规则引用（如 %2$s），已保留</item></plurals>
 <plurals name="sdk_off_restore_failed"><item quantity="other">恢复失败：%1$d 项未能恢复（已保持禁用，可重试）</item></plurals>
     <string name="sdk_off_restore_partial">部分恢复：%1$d 项成功，%2$d 项失败（保持禁用，可重试）</string>
-    <string name="manage_plan_summary">命中 %1$d · 可操作 %2$d · 跳过 %3$d</string>
-    <string name="bulk_scope_all">全部命中 (%1$d)</string>
-    <string name="bulk_scope_filtered">当前筛选 (%1$d)</string>
-    <string name="block_everywhere_confirm_plan">将对 %1$d 个应用写入共 %2$d 个组件的禁用规则（引擎 %3$s）；跳过 %4$d 个：受保护 %5$d · 系统 %6$d · 无可写组件 %7$d。可随时在各应用详情页恢复。</string>
-    <string name="manage_zero_plan">无可执行目标：命中应用均为受保护/系统包或无可写组件</string>
+    <string name="bulk_scope_all">全部命中 %1$d</string>
+    <string name="bulk_scope_filtered">当前筛选 %1$d</string>
+    <string name="manage_zero_plan">没有可操作的应用——命中的都是受保护或系统应用，或在这个引擎下没有可写组件</string>
+<plurals name="manage_apps_using"><item quantity="other">%1$d 个应用使用</item></plurals>
+<plurals name="manage_hidden_apps"><item quantity="other">另外 %1$d 个应用未显示</item></plurals>
+<plurals name="manage_plan_apps"><item quantity="other">将作用于 %1$d 个应用</item></plurals>
+<plurals name="manage_plan_comps"><item quantity="other">%1$d 个组件 · 引擎 %2$s · 跳过 %3$d</item></plurals>
+<string name="manage_plan_skipped">跳过 %1$d 个：受保护 %2$d · 系统应用 %3$d · 无可写组件 %4$d</string>
+<plurals name="manage_plan_hidden"><item quantity="other">名单之外还有 %1$d 个应用在计划里</item></plurals>
+<plurals name="manage_block_n"><item quantity="other">禁用这 %1$d 个应用中的 SDK</item></plurals>
+<string name="manage_switch_engine">换用 pm disable 再试 ›</string>
+<plurals name="manage_confirm_head"><item quantity="other">将禁用 %1$s：作用于 %2$d 个应用</item></plurals>
+<plurals name="manage_confirm_counts"><item quantity="other">%1$d 个组件 · 引擎 %2$s · 跳过 %3$d</item></plurals>
+<plurals name="manage_confirm_hidden"><item quantity="other">名单之外还有 %1$d 个应用会一起禁用</item></plurals>
+<string name="manage_confirm_tail">可随时在各应用详情页或本页逐个恢复。</string>
+<plurals name="receipt_done_apps"><item quantity="other">已记账 %1$d 个应用</item></plurals>
+<plurals name="receipt_partial_undone"><item quantity="other">%1$d 个应用已记账，%2$d 个已撤销</item></plurals>
+<plurals name="receipt_partial_mixed"><item quantity="other">%1$d 个应用已记账，%2$d 个未完成</item></plurals>
+<plurals name="receipt_partial_comps"><item quantity="other">有 %1$d 个组件没写成</item></plurals>
+<plurals name="receipt_none_undone"><item quantity="other">%1$d 个应用已撤销，设备未改动</item></plurals>
+<plurals name="receipt_none_failed"><item quantity="other">%1$d 个应用没有记入账本</item></plurals>
+<plurals name="receipt_group_undone"><item quantity="other">已撤销 %1$d 个应用 · 设备未改动</item></plurals>
+<plurals name="receipt_group_incomplete"><item quantity="other">撤销未完成 %1$d 个应用——设备上仍有未记账的变更</item></plurals>
+<plurals name="receipt_group_failed"><item quantity="other">写入失败 %1$d 个应用</item></plurals>
+<plurals name="receipt_app_comps"><item quantity="other">%1$s · %2$d 个组件</item></plurals>
+<plurals name="receipt_comps_only"><item quantity="other">%1$d 个组件</item></plurals>
+<string name="receipt_app_reason">%1$s · %2$s</string>
+<plurals name="receipt_show_failed"><item quantity="other">列出 %1$d 个失败组件</item></plurals>
+<string name="receipt_truncated">失败组件只列出前 %1$d 个，共 %2$d 个</string>
+<string name="receipt_copy_all">复制完整清单</string>
+<string name="receipt_copied">已复制</string>
+<string name="receipt_expand">展开</string>
+<string name="receipt_collapse">收起</string>
+<string name="sheet_copy_all">复制全部</string>
+<string name="sheet_rest_not_listed">还有 %1$d 个未列出</string>
+<string name="manage_row_device">设备已禁用 %1$d/%2$d</string>
+<plurals name="manage_row_restore"><item quantity="other">恢复 %1$d 项</item></plurals>
+<string name="manage_row_apply">应用 %1$s</string>
+<string name="manage_read_only">只读</string>
+<string name="manage_row_restorable">本工具可恢复 %1$d 项</string>
+<string name="manage_row_foreign">其他来源或归属待核 %1$d 项</string>
+<string name="manage_row_kept">仍被其他规则引用 %1$d 项</string>
     <string name="row_live_partial">部分禁用</string>
     <string name="row_live_full">全部禁用</string>
-    <string name="manage_action_apply">应用本工具规则</string>
-    <string name="manage_action_restore">恢复本工具规则</string>
     <string name="sheet_onsite_line">在机命中 %1$d · 现场禁用 %2$d · 本工具账本 %3$d</string>
     <string name="sheet_ledger_line">在机命中 %1$d · 本工具账本 %2$d</string>
     <string name="sheet_usage_title">用途与影响</string>
@@ -398,7 +430,6 @@
     <string name="sheet_no_apps">当前在机应用中未检出此 SDK</string>
     <string name="sheet_apps_show_all">显示全部 %1$d 个应用</string>
     <string name="search_app_hint">搜索应用名或包名</string>
-    <string name="sheet_apps_title">使用此 SDK 的应用（%1$d）</string>
 <plurals name="sheet_app_disabled"><item quantity="other">已禁用 %1$d/%2$d 组件</item></plurals>
     <string name="sheet_app_pending">未禁用</string>
     <string name="sheet_apps_more">…还有 %1$d 个应用未列出</string>
@@ -428,7 +459,6 @@
     <string name="source_official">官方规则源</string>
     <string name="snapshot_meta">内置规则快照：%1$s（实体）</string>
     <string name="addsource_disclosure">自建源置信度按 low 计，同 id 冲突不会覆盖官方 high 置信度规则；请仅添加可信来源。</string>
-    <string name="block_everywhere">全部禁用 (%1$d 个应用)</string>
     <string name="unmatched_pending_hint">未识别组件勾选进行中——先在卡内完成「禁用所选」，再回来操作 SDK</string>
     <string name="precheck_note">默认不勾选——自行评估后勾选</string>
     <string name="restore_app_confirm">将按本工具的应用记录回滚该应用的全部禁用（IFW 规则移除 + pm 重启用）；其他工具写入的规则会保留。</string>
@@ -440,7 +470,6 @@
 <string name="disable_selected_n">禁用所选（%1$d 组）</string>
 <string name="unmatched_confirm_body">将在「%3$s」禁用 %1$d 组未识别组件（共 %2$d 个组件）。未经验证，可能导致应用功能异常。</string>
 <string name="remove_source_confirm">移除订阅源「%1$s」？其缓存规则将一并清除（不影响内置源）。</string>
-<string name="block_everywhere_confirm">将对 %1$d 个应用批量写入 IFW 禁用规则（系统/框架应用自动跳过）；可随时在各应用详情页恢复。</string>
     <string name="cons_safe">可安全禁用——不影响应用正常功能</string>
     <string name="cons_caution">谨慎禁用——可能导致部分功能异常</string>
     <string name="cons_risky">禁用有风险——应用可能崩溃或核心功能失效</string>

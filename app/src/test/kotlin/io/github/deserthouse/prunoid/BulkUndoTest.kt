@@ -211,7 +211,8 @@ class BulkUndoTest {
         assertEquals("pm disable failed", lines[0])
         assertEquals((1..12).map { "p/C$it" }, lines.drop(1).dropLast(1))
         assertEquals("… +3", lines.last())
-        // 默认上限 60：常见规则集（如穿山甲 51 个组件）全部列出，不截断
+        // 默认上限 200（批戊 E4 起为 200，原为 60；超出部分的断言在 BatchEManageModelTest）：
+        // 常见规则集（如穿山甲 51 个组件）全部列出，不截断
         assertEquals(listOf("pm disable failed") + failed, BulkPlanExecutor.resultItem(item).detail.split('\n'))
         // 上限不小于 1
         assertEquals(listOf("pm disable failed", "p/C1", "… +14"), BulkPlanExecutor.resultItem(item, max = 1).detail.split('\n'))

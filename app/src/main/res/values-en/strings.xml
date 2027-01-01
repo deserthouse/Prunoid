@@ -91,9 +91,7 @@
     <string name="reason_rolled_back">Ledger write failed; the change was rolled back</string>
     <string name="reason_rollback_incomplete">Ledger write failed; rollback incomplete</string>
 <plurals name="reason_partial"><item quantity="one">%1$d of %2$d component written</item><item quantity="other">%1$d of %2$d components written</item></plurals>
-    <string name="result_more">%1$d more not shown</string>
     <string name="result_retry">Restore selection and retry</string>
-    <string name="manage_subtitle">Matched on %1$d apps</string>
 <plurals name="manage_open"><item quantity="one">Manage %1$d app</item><item quantity="other">Manage %1$d apps</item></plurals>
     <string name="manage_not_loaded">Not loaded</string>
     <string name="manage_protected">Protected app · read-only</string>
@@ -314,7 +312,6 @@
     <string name="manage_result_history">Historical result — not the current plan (scope/engine/rules changed)</string>
     <string name="engine_entry_label">Disable engine</string>
     <string name="cd_engine_select">Choose disable engine</string>
-<plurals name="manage_plan_line"><item quantity="one">Plan: %1$s · %2$d component · %3$s</item><item quantity="other">Plan: %1$s · %2$d components · %3$s</item></plurals>
     <string name="sheet_alias">Aliases</string>
 <plurals name="backup_sheet_summary"><item quantity="one">%1$d restore point · keeping up to %2$d</item><item quantity="other">%1$d restore points · keeping up to %2$d</item></plurals>
     <string name="backup_store_details">Storage details (how it works · path · notes)</string>
@@ -334,15 +331,50 @@
 <plurals name="sdk_off_shared"><item quantity="one">No change: %1$d component still referenced by other SDK rules (e.g. %2$s), kept enabled</item><item quantity="other">No change: %1$d components still referenced by other SDK rules (e.g. %2$s), kept enabled</item></plurals>
 <plurals name="sdk_off_restore_failed"><item quantity="one">Restore failed: %1$d item could not be restored (kept disabled, retry available)</item><item quantity="other">Restore failed: %1$d items could not be restored (kept disabled, retry available)</item></plurals>
     <string name="sdk_off_restore_partial">Partially restored: %1$d succeeded, %2$d failed (kept disabled, retry available)</string>
-    <string name="manage_plan_summary">Hits %1$d · actionable %2$d · skipped %3$d</string>
-    <string name="bulk_scope_all">All hits (%1$d)</string>
-    <string name="bulk_scope_filtered">Filtered (%1$d)</string>
-    <string name="block_everywhere_confirm_plan">Apps: %1$d · components to write: %2$d · engine %3$s. Skipping %4$d: protected %5$d · system %6$d · no writable components %7$d. Restore anytime per app.</string>
-    <string name="manage_zero_plan">No actionable targets: all hits are protected/system or lack writable components</string>
+    <string name="bulk_scope_all">All hits %1$d</string>
+    <string name="bulk_scope_filtered">Filtered %1$d</string>
+    <string name="manage_zero_plan">No actionable apps — the hits are protected or system apps, or have no writable component under this engine</string>
+<plurals name="manage_apps_using"><item quantity="one">Used by %1$d app</item><item quantity="other">Used by %1$d apps</item></plurals>
+<plurals name="manage_hidden_apps"><item quantity="one">%1$d more app not shown</item><item quantity="other">%1$d more apps not shown</item></plurals>
+<plurals name="manage_plan_apps"><item quantity="one">Will apply to %1$d app</item><item quantity="other">Will apply to %1$d apps</item></plurals>
+<plurals name="manage_plan_comps"><item quantity="one">%1$d component · engine %2$s · %3$d skipped</item><item quantity="other">%1$d components · engine %2$s · %3$d skipped</item></plurals>
+<string name="manage_plan_skipped">Skipping %1$d: protected %2$d · system apps %3$d · no writable components %4$d</string>
+<plurals name="manage_plan_hidden"><item quantity="one">%1$d app not shown is in this plan</item><item quantity="other">%1$d apps not shown are in this plan</item></plurals>
+<plurals name="manage_block_n"><item quantity="one">Disable SDK in this app</item><item quantity="other">Disable SDK in these %1$d apps</item></plurals>
+<string name="manage_switch_engine">Try pm disable instead ›</string>
+<plurals name="manage_confirm_head"><item quantity="one">Will disable %1$s in this app</item><item quantity="other">Will disable %1$s in these %2$d apps</item></plurals>
+<plurals name="manage_confirm_counts"><item quantity="one">%1$d component · engine %2$s · %3$d skipped</item><item quantity="other">%1$d components · engine %2$s · %3$d skipped</item></plurals>
+<plurals name="manage_confirm_hidden"><item quantity="one">%1$d app not shown will be disabled too</item><item quantity="other">%1$d apps not shown will be disabled too</item></plurals>
+<string name="manage_confirm_tail">Restore anytime from each app\'s detail page or from this list.</string>
+<plurals name="receipt_done_apps"><item quantity="one">%1$d app recorded</item><item quantity="other">%1$d apps recorded</item></plurals>
+<plurals name="receipt_partial_undone"><item quantity="one">%1$d app recorded, %2$d rolled back</item><item quantity="other">%1$d apps recorded, %2$d rolled back</item></plurals>
+<plurals name="receipt_partial_mixed"><item quantity="one">%1$d app recorded, %2$d not completed</item><item quantity="other">%1$d apps recorded, %2$d not completed</item></plurals>
+<plurals name="receipt_partial_comps"><item quantity="one">%1$d component was not written</item><item quantity="other">%1$d components were not written</item></plurals>
+<plurals name="receipt_none_undone"><item quantity="one">%1$d app rolled back, device unchanged</item><item quantity="other">%1$d apps rolled back, device unchanged</item></plurals>
+<plurals name="receipt_none_failed"><item quantity="one">%1$d app was not recorded</item><item quantity="other">%1$d apps were not recorded</item></plurals>
+<plurals name="receipt_group_undone"><item quantity="one">%1$d app rolled back · device unchanged</item><item quantity="other">%1$d apps rolled back · device unchanged</item></plurals>
+<plurals name="receipt_group_incomplete"><item quantity="one">%1$d app with incomplete rollback — unrecorded changes remain on the device</item><item quantity="other">%1$d apps with incomplete rollback — unrecorded changes remain on the device</item></plurals>
+<plurals name="receipt_group_failed"><item quantity="one">%1$d app failed</item><item quantity="other">%1$d apps failed</item></plurals>
+<plurals name="receipt_app_comps"><item quantity="one">%1$s · %2$d component</item><item quantity="other">%1$s · %2$d components</item></plurals>
+<plurals name="receipt_comps_only"><item quantity="one">%1$d component</item><item quantity="other">%1$d components</item></plurals>
+<string name="receipt_app_reason">%1$s · %2$s</string>
+<plurals name="receipt_show_failed"><item quantity="one">Show %1$d failed component</item><item quantity="other">Show %1$d failed components</item></plurals>
+<string name="receipt_truncated">Showing the first %1$d of %2$d failed components</string>
+<string name="receipt_copy_all">Copy full list</string>
+<string name="receipt_copied">Copied</string>
+<string name="receipt_expand">Expand</string>
+<string name="receipt_collapse">Collapse</string>
+<string name="sheet_copy_all">Copy all</string>
+<string name="sheet_rest_not_listed">%1$d more not listed</string>
+<string name="manage_row_device">%1$d/%2$d disabled on device</string>
+<plurals name="manage_row_restore"><item quantity="one">Restore %1$d item</item><item quantity="other">Restore %1$d items</item></plurals>
+<string name="manage_row_apply">Apply %1$s</string>
+<string name="manage_read_only">Read-only</string>
+<string name="manage_row_restorable">This tool can restore %1$d</string>
+<string name="manage_row_foreign">Other source or unverified: %1$d</string>
+<string name="manage_row_kept">Kept for other rules: %1$d</string>
     <string name="row_live_partial">partially disabled</string>
     <string name="row_live_full">fully disabled</string>
-    <string name="manage_action_apply">Apply Prunoid rule</string>
-    <string name="manage_action_restore">Restore Prunoid rule</string>
     <string name="sheet_onsite_line">On-device hits %1$d · live-disabled %2$d · Prunoid ledger %3$d</string>
     <string name="sheet_ledger_line">On-device hits %1$d · Prunoid ledger %2$d</string>
     <string name="sheet_usage_title">Purpose &amp; impact</string>
@@ -367,7 +399,6 @@
     <string name="sheet_no_apps">Not detected in any installed app</string>
     <string name="sheet_apps_show_all">Show all %1$d apps</string>
     <string name="search_app_hint">Search app name or package</string>
-    <string name="sheet_apps_title">Apps using this SDK (%1$d)</string>
 <plurals name="sheet_app_disabled"><item quantity="one">%1$d/%2$d component disabled</item><item quantity="other">%1$d/%2$d components disabled</item></plurals>
     <string name="sheet_app_pending">Not disabled</string>
     <string name="sheet_apps_more">…%1$d more apps not listed</string>
@@ -397,7 +428,6 @@
     <string name="source_official">Official rule source</string>
     <string name="snapshot_meta">Bundled rule snapshot: %1$s (entities)</string>
     <string name="addsource_disclosure">Custom sources count as low confidence — they never outrank official high-confidence rules on id conflict. Only add sources you trust.</string>
-    <string name="block_everywhere">Block in all apps (%1$d)</string>
     <string name="unmatched_pending_hint">Unrecognized groups selected — finish "Disable selected" inside the card first.</string>
     <string name="precheck_note">Nothing pre-checked — review\u00A0first</string>
     <string name="restore_app_confirm">Restores all blocking applied by Prunoid in this app (IFW rules removed + pm re-enabled). Rules written by other tools are kept.</string>
@@ -409,7 +439,6 @@
 <string name="disable_selected_n">Disable selected (%1$d)</string>
 <string name="unmatched_confirm_body">Will disable unidentified components in "%3$s": %1$d groups, %2$d components. Unverified — may break app functionality.</string>
 <string name="remove_source_confirm">Remove source "%1$s"? Its cached rules will be cleared (built-in source unaffected).</string>
-<string name="block_everywhere_confirm">Writes IFW disable rules across %1$d apps in bulk (system/framework apps are skipped automatically); reversible anytime from each app\'s detail page.</string>
     <string name="cons_safe">Safe to disable — app keeps working normally</string>
     <string name="cons_caution">Use caution — some features may misbehave</string>
     <string name="cons_risky">Risky — the app may crash or lose core features</string>
