@@ -21,3 +21,8 @@ fun descriptionLead(raw: String): String {
     val cut = if (lastPause != null && lastPause >= 8) lastPause else LEAD_MAX
     return window.substring(0, cut).trim() + "…"
 }
+
+/** 批庚 G2（外部审查 PR11）：规则描述里有没有汉字——非中文界面上，中文描述要标成“规则原文”。
+ *  只认汉字（统一脚本 HAN）；标点（含中文标点，Unicode 归 Common）、数字、拉丁字母、日文假名与韩文
+ *  都不算，规则描述里混排的英文产品名也不会误触发。 */
+fun hasHan(text: String): Boolean = text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }

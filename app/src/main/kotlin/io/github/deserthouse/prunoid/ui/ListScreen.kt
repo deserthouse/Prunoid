@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.FlowRow
@@ -26,11 +25,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Sort
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -142,6 +143,8 @@ fun AppListScreen(
     if (queryBlank && !lastQueryBlank[0]) listState.requestScrollToItem(0)
     lastQueryBlank[0] = queryBlank
     val scope = rememberCoroutineScope()
+    // 批庚 G3（外部审查 PR10）：横屏判定屏级——头部排成一行、汇总条留白减半都看它
+    val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -214,7 +217,7 @@ fun AppListScreen(
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .padding(horizontal = 20.dp, vertical = if (landscape) 8.dp else 12.dp)
                 )
             }
         }
@@ -255,6 +258,32 @@ fun AppListScreen(
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
+                // 批庚 G3（外部审查 PR10）：横屏时搜索、筛选、排序排成一行——竖屏的两行头部在横屏
+                // （约 914×411dp）把首屏挤成一条完整记录；竖屏布局不变
+                // 批L1：筛选收敛为两入口——Filter（sheet）+ Sort（menu），不再横滚找排序
+                var sortMenu by remember { mutableStateOf(false) }
+                if (landscape) {
+                    // 上下不留白：横屏每一行高度都算数（留 4dp 时第二条记录被汇总条切掉末行）
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SearchField(
+                            value = query,
+                            onValueChange = { onQueryChange(it) },
+                            modifier = Modifier.weight(1f).onFocusChanged { searchFocused = it.isFocused }
+                        )
+                        ListControls(
+                            activeFilterCount = activeFilterCount,
+                            sortMode = sortMode,
+                            sortMenu = sortMenu,
+                            onSortMenu = { sortMenu = it },
+                            onSort = { sortName = it.name },
+                            onFilter = { showFilterSheet = true }
+                        )
+                    }
+                } else {
                 Column {
             SearchField(
                 value = query,
@@ -264,43 +293,17 @@ fun AppListScreen(
                     .padding(horizontal = 16.dp, vertical = 4.dp)
                     .onFocusChanged { searchFocused = it.isFocused }
             )
-            // 批L1：筛选收敛为两入口——Filter（sheet）+ Sort（menu），不再横滚找排序
-            var sortMenu by remember { mutableStateOf(false) }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // 批AA6（M3E 评审 E06）：控制区紧凑化——按钮按内容取宽（原 weight(1f) 等宽双钮
-                // 在宽屏拉伸为两条大按钮，视觉重量盖过下方列表）
-                FilledTonalButton(onClick = { showFilterSheet = true }) {
-                    Icon(Icons.Outlined.FilterList, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (activeFilterCount > 0) stringResource(R.string.filter_label_n, activeFilterCount)
-                         else stringResource(R.string.filter_label))
-                }
-                Box {
-                    FilledTonalButton(onClick = { sortMenu = true }) {
-                        Icon(Icons.Outlined.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(sortMode.labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
-                    // 批审查#3：排序钮加下拉尾标，与筛选钮区分
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        AppSort.entries.forEach { m ->
-                            DropdownMenuItem(
-                                text = { Text(stringResource(m.labelRes)) },
-                                onClick = { sortName = m.name; sortMenu = false },
-                                trailingIcon = {
-                                    if (sortMode == m) Icon(Icons.Outlined.Check, contentDescription = null)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
+            ListControls(
+                activeFilterCount = activeFilterCount,
+                sortMode = sortMode,
+                sortMenu = sortMenu,
+                onSortMenu = { sortMenu = it },
+                onSort = { sortName = it.name },
+                onFilter = { showFilterSheet = true },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            )
             }  // AnimatedVisibility Column end（批L2）
+                }
             }  // AnimatedVisibility end（批L2）
             if (showFilterSheet) {
                 ModalBottomSheet(onDismissRequest = { showFilterSheet = false }) {
@@ -412,9 +415,24 @@ fun AppListScreen(
                     items(apps, key = { it.packageName }) { app ->
                         val icon = st.icons[app.packageName]
                         val appliedEntry = st.applied[app.packageName]
-                        // 命中集最严重风险级 → 徽标色点（RISKY > UNKNOWN > CAUTION > SAFE）
+                        // 命中集最严重风险级 → 风险符号（RISKY > UNKNOWN > CAUTION > SAFE）
                         val worst = listOf(Safety.RISKY, Safety.UNKNOWN, Safety.CAUTION, Safety.SAFE)
                             .firstOrNull { w -> app.matchedSdks.any { it.safety == w } }
+                        val adsN = app.matchedSdks.count { it.category == "ads" }
+                        val pushN = app.matchedSdks.count { it.category == "push" }
+                        val composition = if (adsN + pushN > 0) {
+                            pluralStringResource(R.plurals.badge_ads_n, adsN, adsN) + " · " +
+                                pluralStringResource(R.plurals.badge_push_n, pushN, pushN)
+                        } else null
+                        // 批庚 G1（外部审查 PR10；改写批V6 VV-04 的窄屏取舍，用户 2027-01-02 拍板）：
+                        // 窄屏（内容宽 <380dp）的广告/推送构成换到包名下一行——包名仍独占整行不被挤，
+                        // 构成数留在名单上（原先窄屏只留 SDK 数，要点进应用才看得到）
+                        val wide = LocalConfiguration.current.screenWidthDp >= 380
+                        // 批庚 G1（外部审查 PR10）：风险标识从 8dp 色点改为“符号 + 文字”——红点挨着应用名
+                        // 像恶意软件评级，看不出说的是禁用风险。风险高/未知 = 圆圈叹号，谨慎 = 三角叹号；
+                        // 文字用与详情页同一套四档安全文案，作为右栏末行；只命中“可安全禁用”的不标。
+                        // 读屏：行可点击，语义合并后文字随行朗读，符号本身不单独描述。
+                        val flagged = worst != null && worst != Safety.SAFE
                         ListItem(
                             headlineContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -457,6 +475,15 @@ fun AppListScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (composition != null && !wide) {
+                                        Text(
+                                            composition,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     // 批P1#7：搜索命中原因（SDK 名命中时提示，避免"搜 tencent 出 6 个 app"困惑）
                                     if (query.length >= 3 && app.label?.contains(query, true) != true &&
                                         !app.packageName.contains(query, true)
@@ -481,39 +508,37 @@ fun AppListScreen(
                                 if (app.matchedSdks.isNotEmpty()) {
                                     // 批R2（V01）：命中数与广告/推送降为次级文本——原 tonal 数字块
                                     // 形成与应用名称争夺视线的第二焦点；应用是行主角，统计只作背景。
-                                    // 风险色点保留（形状信号，不以色代义）。
                                     Column(horizontalAlignment = Alignment.End) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (worst != null) Box(
-                                                Modifier
-                                                    .size(8.dp)
-                                                    // 批V3（VV-01）：亮暗可见性对称——container 色在浅色
-                                                    // 主题近白底不可见（FFDAD5 vs surface），改双层：
-                                                    // onContainer 实心（深色、两主题均可辨）+ container 外环
-                                                    // 保留色相语义；形状信号不以亮度依赖。
-                                                    .background(safetyColors(worst, dark).onContainer, RoundedCornerShape(50))
-                                                    .border(2.dp, safetyColors(worst, dark).container, RoundedCornerShape(50))
-                                            )
-                                            Spacer(Modifier.width(5.dp))
+                                            if (flagged) {
+                                                // 批V3（VV-01）的亮暗可见性结论沿用：实心色取 onContainer，两主题均可辨
+                                                Icon(
+                                                    if (worst == Safety.CAUTION) Icons.Outlined.WarningAmber else Icons.Outlined.ErrorOutline,
+                                                    contentDescription = null,
+                                                    tint = safetyColors(worst, dark).onContainer,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(5.dp))
+                                            }
                                             Text(
                                                 pluralStringResource(R.plurals.badge_sdks, app.matchedSdks.size, app.matchedSdks.size),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        val adsN = app.matchedSdks.count { it.category == "ads" }
-                                        val pushN = app.matchedSdks.count { it.category == "push" }
-                                        if (adsN + pushN > 0) {
-                                            // 批V6（VV-04）：窄屏（内容宽 <380dp）仅保留 SDK 数主行——
-                                            // 广告/推送次级让位（包名是判别信息，不再被挤至过激省略）；
-                                            // 详情页仍可见完整构成
-                                            if (LocalConfiguration.current.screenWidthDp >= 380) {
-                                                Text(
-                                                    pluralStringResource(R.plurals.badge_ads_n, adsN, adsN) + " · " + pluralStringResource(R.plurals.badge_push_n, pushN, pushN),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
+                                        if (composition != null && wide) {
+                                            Text(
+                                                composition,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (flagged) {
+                                            Text(
+                                                safetyLabel(worst),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = safetyColors(worst, dark).onContainer
+                                            )
                                         }
                                     }
                                 }
@@ -538,5 +563,49 @@ fun AppListScreen(
         }
     }
 
+}
+
+/** 筛选与排序两个入口（批L1：筛选收敛为两入口；批庚 G3：抽出来给竖屏两行、横屏一行两种排布共用） */
+@Composable
+private fun ListControls(
+    activeFilterCount: Int,
+    sortMode: AppSort,
+    sortMenu: Boolean,
+    onSortMenu: (Boolean) -> Unit,
+    onSort: (AppSort) -> Unit,
+    onFilter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 批AA6（M3E 评审 E06）：控制区紧凑化——按钮按内容取宽（原 weight(1f) 等宽双钮
+        // 在宽屏拉伸为两条大按钮，视觉重量盖过下方列表）
+        FilledTonalButton(onClick = onFilter) {
+            Icon(Icons.Outlined.FilterList, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (activeFilterCount > 0) stringResource(R.string.filter_label_n, activeFilterCount)
+                 else stringResource(R.string.filter_label))
+        }
+        Box {
+            FilledTonalButton(onClick = { onSortMenu(true) }) {
+                Icon(Icons.Outlined.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(sortMode.labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+            // 批审查#3：排序钮加下拉尾标，与筛选钮区分
+            DropdownMenu(expanded = sortMenu, onDismissRequest = { onSortMenu(false) }) {
+                AppSort.entries.forEach { m ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(m.labelRes)) },
+                        onClick = { onSort(m); onSortMenu(false) },
+                        trailingIcon = {
+                            if (sortMode == m) Icon(Icons.Outlined.Check, contentDescription = null)
+                        }
+                    )
+                }
+            }
+        }
+    }
 }
 

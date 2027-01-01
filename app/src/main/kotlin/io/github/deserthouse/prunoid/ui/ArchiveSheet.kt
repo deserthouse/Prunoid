@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.Icons
@@ -23,9 +24,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -34,6 +37,7 @@ import androidx.core.net.toUri
 import io.github.deserthouse.prunoid.R
 import io.github.deserthouse.prunoid.core.engine.AppliedRulesStore
 import io.github.deserthouse.prunoid.core.rules.descriptionLead
+import io.github.deserthouse.prunoid.core.rules.hasHan
 import io.github.deserthouse.prunoid.core.scanner.ScannedApp
 import io.github.deserthouse.prunoid.core.scanner.SdkHit
 import kotlinx.coroutines.delay
@@ -128,6 +132,8 @@ fun SdkArchiveSheet(
     libraryContext: Boolean = false,
     // 批FF3（七审 AV04）：库上下文的在机扫描命中数（跨应用去重）——锚点数不再冒充现场命中数
     scanHitCount: Int? = null,
+    // 批庚 G2（外部审查 PR11）：库上下文的在机命中应用数——与命中组件种数、规则锚点数并列成一行
+    scanHitApps: Int = 0,
     // 批FF-B3（AA3）：管理职责移至独立目的地——档案弹层回归阅读，此回调打开管理页
     onOpenManage: (() -> Unit)? = null
 ) {
@@ -305,9 +311,18 @@ fun SdkArchiveSheet(
                             )
                         }
                     } else {
+                        // 批FF3（七审 AV04）：库上下文区分两口径——在机扫描命中 vs 规则显式锚点
+                        // 批庚 G2（外部审查 PR11）：三个数并列——应用数 · 命中组件种数 · 规则锚点数
+                        //（原“在机命中组件 N 项（规则显式锚点 M 项）”把“多少个应用在用”藏在了行尾）；
+                        // 未检出的如实说明只有锚点
+                        val hitComps = scanHitCount ?: 0
+                        val anchors = hit.matchedComponents.size
                         Text(
-                            // 批FF3（七审 AV04）：库上下文区分两口径——在机扫描命中 vs 规则显式锚点
-                            stringResource(R.string.sheet_matched_scan, scanHitCount ?: 0, hit.matchedComponents.size),
+                            if (scanHitApps > 0)
+                                pluralStringResource(R.plurals.lib_apps_n, scanHitApps, scanHitApps) + " · " +
+                                    pluralStringResource(R.plurals.lib_hit_comps, hitComps, hitComps) + " · " +
+                                    pluralStringResource(R.plurals.lib_anchor_n, anchors, anchors)
+                            else pluralStringResource(R.plurals.sheet_lib_undetected, anchors, anchors),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -320,17 +335,46 @@ fun SdkArchiveSheet(
                         Column {
                             val fullDesc = info?.description?.takeIf { it.isNotBlank() }
                             val lead = remember(fullDesc) { fullDesc?.let { descriptionLead(it) } }
+                            // 批庚 G2（外部审查 PR11）：用途只放一遍——导语不等于整段时，整段按需展开
+                            //（原先导语之后又把全文原样排一遍，同一段话读两次）
+                            val hasMore = fullDesc != null && lead != null && lead != fullDesc.trim()
+                            var descOpen by remember(hit.ruleId) { mutableStateOf(false) }
                             if (lead.isNullOrBlank()) {
                                 Text(stringResource(R.string.unknown), style = MaterialTheme.typography.bodySmall)
                             } else {
+                                // 批庚 G2：非中文界面里遇到中文规则描述，标明这是规则原文（不是界面漏翻译）
+                                val zhUi = LocalConfiguration.current.locales[0]?.language == "zh"
+                                if (!zhUi && hasHan(fullDesc!!)) {
+                                    Text(
+                                        stringResource(R.string.sheet_rule_text),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 Text(
-                                    lead,
+                                    if (descOpen) fullDesc!! else lead,
                                     style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 3,
+                                    maxLines = if (descOpen) Int.MAX_VALUE else 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (hasMore) {
+                                    TextButton(
+                                        onClick = { descOpen = !descOpen },
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            if (descOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(if (descOpen) R.string.collapse else R.string.sheet_full_desc))
+                                    }
+                                }
                             }
                             Spacer(Modifier.height(6.dp))
+                            // 批庚 G2（外部审查 PR11）：“副作用”与“规则标注的禁用风险”分成两项——
+                            // 原第二项“可安全禁用：是/否”只是安全等级的换算，读起来像前一项的重复
                             Text(
                                 stringResource(R.string.sheet_sideeffect) + ": " +
                                     (info?.sideEffect?.takeIf { it.isNotBlank() && !it.equals("unknown", true) && it != "未知" }
@@ -339,22 +383,14 @@ fun SdkArchiveSheet(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                stringResource(R.string.sheet_safe) + ": " +
-                                    if (info?.safeToBlock == true) stringResource(R.string.yes) else stringResource(R.string.no_caution),
+                                stringResource(R.string.sheet_risk) + ": " + safetyLabel(hit.safety),
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            if (fullDesc != null && lead != null && lead != fullDesc.trim()) {
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    stringResource(R.string.sheet_full_desc),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(fullDesc, style = MaterialTheme.typography.bodySmall)
-                            }
                         }
                     }
                     // ── 资料区（批N3/F11）：来源/维护者/组件清单。批乙 B7 起它在底部折叠行的上方展开 ──
+                    // 批庚 G2（外部审查 PR11）：展开后先给组件分组（核对锚点是打开资料的主要目的），
+                    // 地址与类名可复制；别名、开发者、贡献者排在其后
                     AnimatedVisibility(
                         visible = dataOpen,
                         enter = expandVertically() + fadeIn(),
@@ -362,54 +398,11 @@ fun SdkArchiveSheet(
                     ) {
                         Column(Modifier.onSizeChanged { dataHeightPx = it.height }) {
                             Spacer(Modifier.height(12.dp))
-                            // 批S1（V05）：别名自首屏头部降入资料区（合并实体的另一名字）
-                            vm.aliasesFor(hit.name).takeIf { it.isNotBlank() }?.let { alias ->
-                                ArchiveFieldCard(stringResource(R.string.sheet_alias)) {
-                                    Text(alias, style = MaterialTheme.typography.bodySmall)
-                                }
-                                Spacer(Modifier.height(8.dp))
-                            }
-                            info?.sourceLink?.takeIf { it.isNotBlank() }?.let { link ->
-                                // 批R5（审计 P-11）：sourceLink 改可点（原 tertiary 色形似链接却只读不可点；CreditEntry 同款触达）
-                                val ctx = androidx.compose.ui.platform.LocalContext.current
-                                ArchiveFieldCard(stringResource(R.string.sheet_links)) {
-                                    Text(
-                                        link,
-                                        fontFamily = FontFamily.Monospace,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .clickable {
-                                                runCatching {
-                                                    ctx.startActivity(
-                                                        android.content.Intent(android.content.Intent.ACTION_VIEW, link.toUri())
-                                                    )
-                                                }
-                                            }
-                                            .padding(vertical = 2.dp)
-                                    )
-                                }
-                                Spacer(Modifier.height(8.dp))
-                            }
-                            ArchiveFieldCard(stringResource(R.string.sheet_dev)) {
-                                Text(
-                                    listOf(
-                                        info?.devTeam?.ifBlank { info?.company }?.takeIf { it.isNotBlank() },
-                                        info?.confidence?.let { stringResource(R.string.conf_label, confidenceLabel(it)) }
-                                    ).filterNotNull().joinToString(" · ").ifBlank { stringResource(R.string.unknown) },
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            info?.contributors?.takeIf { it.isNotEmpty() }?.let { c ->
-                                ArchiveFieldCard(stringResource(R.string.sheet_contributors)) {
-                                    Text(c.joinToString("、"), style = MaterialTheme.typography.bodySmall)
-                                }
-                                Spacer(Modifier.height(8.dp))
-                            }
                             ArchiveFieldCard(
                                 // 批FF3（七审 AV04）：库上下文区分两口径——在机扫描命中 vs 规则显式锚点
-                                if (scanHitCount != null) stringResource(R.string.sheet_matched_scan, scanHitCount, hit.matchedComponents.size)
+                                // 批庚 G2：库里的未检出条目说明“本机未检出，以下为规则锚点”
+                                if (libraryContext && scanHitApps == 0) stringResource(R.string.sheet_undetected)
+                                else if (scanHitCount != null) stringResource(R.string.sheet_matched_scan, scanHitCount, hit.matchedComponents.size)
                                 else stringResource(R.string.sheet_matched, hit.matchedComponents.size)
                             ) {
                                 Column {
@@ -428,15 +421,83 @@ fun SdkArchiveSheet(
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                             )
                                         }
-                                        comps.forEach { c ->
+                                        // 批庚 G2：类名点一下复制（完整类名手敲不出来）
+                                        comps.forEach { c -> CopyableName(c, 0.dp to 0.dp) }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            info?.sourceLink?.takeIf { it.isNotBlank() }?.let { link ->
+                                // 批R5（审计 P-11）：sourceLink 改可点（原 tertiary 色形似链接却只读不可点；CreditEntry 同款触达）
+                                // 批庚 G2（外部审查 PR11）：行尾加复制——地址长了点开网页不如复制到别处用
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                val clipboard = LocalClipboardManager.current
+                                var linkCopied by remember { mutableStateOf(false) }
+                                LaunchedEffect(linkCopied) {
+                                    if (linkCopied) {
+                                        delay(1500)
+                                        linkCopied = false
+                                    }
+                                }
+                                ArchiveFieldCard(stringResource(R.string.sheet_links)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            link,
+                                            fontFamily = FontFamily.Monospace,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    runCatching {
+                                                        ctx.startActivity(
+                                                            android.content.Intent(android.content.Intent.ACTION_VIEW, link.toUri())
+                                                        )
+                                                    }
+                                                }
+                                                .padding(vertical = 2.dp)
+                                        )
+                                        if (linkCopied) {
                                             Text(
-                                                c,
-                                                fontFamily = FontFamily.Monospace,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                stringResource(R.string.receipt_copied),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        IconButton(onClick = {
+                                            clipboard.setText(AnnotatedString(link))
+                                            linkCopied = true
+                                        }) {
+                                            Icon(
+                                                Icons.Outlined.ContentCopy,
+                                                contentDescription = stringResource(R.string.cd_copy_link),
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            ArchiveFieldCard(stringResource(R.string.sheet_dev)) {
+                                Text(
+                                    listOf(
+                                        info?.devTeam?.ifBlank { info?.company }?.takeIf { it.isNotBlank() },
+                                        info?.confidence?.let { stringResource(R.string.conf_label, confidenceLabel(it)) }
+                                    ).filterNotNull().joinToString(" · ").ifBlank { stringResource(R.string.unknown) },
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            // 批S1（V05）：别名自首屏头部降入资料区（合并实体的另一名字）
+                            vm.aliasesFor(hit.name).takeIf { it.isNotBlank() }?.let { alias ->
+                                ArchiveFieldCard(stringResource(R.string.sheet_alias)) {
+                                    Text(alias, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            info?.contributors?.takeIf { it.isNotEmpty() }?.let { c ->
+                                ArchiveFieldCard(stringResource(R.string.sheet_contributors)) {
+                                    Text(c.joinToString("、"), style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }

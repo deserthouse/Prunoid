@@ -215,9 +215,10 @@ private fun SheetAppLine(line: Receipt.AppLine, labelOf: (String) -> String, ope
     }
 }
 
-/** 完整类名，允许折行（不截断）；点一下复制，行尾短暂显示“已复制”。 */
+/** 完整类名，允许折行（不截断）；点一下复制，行尾短暂显示“已复制”。
+ *  [inset] = 行的左右内边距（批庚 G2：档案卡的组件清单也用它，卡片里不带 16dp 的列表缩进）。 */
 @Composable
-private fun CopyableName(name: String) {
+fun CopyableName(name: String, inset: Pair<androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp> = 16.dp to 4.dp) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -234,7 +235,7 @@ private fun CopyableName(name: String) {
                 clipboard.setText(AnnotatedString(name))
                 copied = true
             }
-            .padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = inset.first, end = inset.second, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

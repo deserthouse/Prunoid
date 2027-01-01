@@ -11,8 +11,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.ImportExport
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -129,9 +129,13 @@ fun SdkLibraryScreen(
                 title = {
                     Column {
                         Text(stringResource(R.string.lib_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+                        // 批庚 G2（外部审查 PR11）：副标题带当前顺序的短标签——原先只有一枚排序图标，
+                        // 列表按什么排得点开菜单才看得到
                         Text(
                             if (st.scanning) stringResource(R.string.lib_scanning)
-                            else stringResource(R.string.lib_summary, all.size),
+                            else stringResource(R.string.lib_summary, all.size) + " · " + stringResource(
+                                if (libSortByName) R.string.lib_sort_name else R.string.lib_sort_hits
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -142,13 +146,15 @@ fun SdkLibraryScreen(
                 // 实测排序按钮被挤到第二行（2026-12-12 基线机）；顶栏在任何宽度、语言、字号下都不换行。
                 // 批S2：Filter（sheet）+ Sort（menu，带当前项勾选）；批X1（M06）：排序消费上方提升态；
                 // 批X5（M19）：libCat 由根路由传入（返回保留合同）
+                // 批庚 G2（外部审查 PR11）：两枚图标区分开——筛选用漏斗、排序用上下箭头
+                //（原先筛选是三横线、排序也是三横线，只差朝向）
                 actions = {
                     IconButton(onClick = { libFilterSheet = true }) {
                         BadgedBox(badge = {
                             if (libCat.isNotEmpty()) Badge { Text(libCat.size.toString()) }
                         }) {
                             Icon(
-                                Icons.Outlined.FilterList,
+                                Icons.Outlined.FilterAlt,
                                 contentDescription = if (libCat.isNotEmpty())
                                     stringResource(R.string.filter_label_n, libCat.size)
                                 else stringResource(R.string.filter_label),
@@ -162,7 +168,7 @@ fun SdkLibraryScreen(
                         )
                         IconButton(onClick = { libSortMenu = true }) {
                             Icon(
-                                Icons.AutoMirrored.Outlined.Sort,
+                                Icons.Outlined.ImportExport,
                                 contentDescription = stringResource(R.string.lib_sort_cd, sortName),
                                 modifier = Modifier.size(20.dp)
                             )
@@ -370,6 +376,8 @@ fun SdkLibraryScreen(
             scanHitCount = st.apps.flatMap { a ->
                 a.matchedSdks.filter { it.ruleId == row.rule.id }.flatMap { it.matchedComponents }
             }.toSet().size,
+            // 批庚 G2（外部审查 PR11）：在机命中的应用数（跨应用去重，与行尾计数同源）
+            scanHitApps = row.hitApps,
             // 批FF-B3（AA3）：管理职责移至独立目的地
             onOpenManage = { onOpenManage(row.rule.id) },
         )

@@ -28,11 +28,15 @@ class DetailCompactGuardTest {
         // 摘要只剩“vX · N 个 SDK”：已识别组件数挪进技术详情
         assertTrue("摘要走复数资源", "R.plurals.detail_summary, app.matchedSdks.size, versionName, app.matchedSdks.size" in header)
         assertFalse("摘要不再带已识别组件数", "app.matchedSdks.sumOf { it.matchedComponents.size }),\n                                    style = MaterialTheme.typography.labelMedium" in header)
-        assertTrue("现场口径（含本工具外来源）这句保留", "R.string.live_line, liveN" in header)
+        // 批庚 G5（横屏紧凑）：两项事实的这一行抽成 LiveLine——竖屏常驻在头部行下，
+        // 横屏只在技术详情展开时出现
+        val facts = funBody(kotlin("ui/DetailScreen.kt"), "LiveLine")
+        assertTrue("现场口径（含本工具外来源）这句保留", "R.string.live_line, liveN" in facts)
         // 批己 J5：计数文案改走复数资源（英文 “1 component applied”）
-        assertTrue("本工具管理的记录保留", "R.plurals.applied_line, e.components.size, e.components.size, e.engine" in header)
-        // 两项事实并成一段：有才占高度
-        assertTrue("if (liveN >= 0 || appliedEntry != null) {" in header)
+        assertTrue("本工具管理的记录保留", "R.plurals.applied_line, e.components.size, e.components.size, e.engine" in facts)
+        // 两项事实并成一段：有才占高度；竖屏照常渲染
+        assertTrue("if (!landscape && (liveN >= 0 || appliedEntry != null)) {" in header)
+        assertTrue("竖屏渲染 LiveLine", "LiveLine(liveN, appliedEntry, Modifier.fillMaxWidth().padding(top = 2.dp))" in header)
         // 技术详情的开关挪到行尾，标签还在（读屏仍读得出“技术详情”）
         assertTrue("contentDescription = stringResource(R.string.detail_tech)" in header)
         assertFalse("头部不再单独占一行写“技术详情”", "Text(\n                                stringResource(R.string.detail_tech)" in header)

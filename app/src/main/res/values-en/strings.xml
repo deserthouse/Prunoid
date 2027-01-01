@@ -123,9 +123,6 @@
     <string name="sheet_toggle">Include in selection</string>
     <string name="sheet_desc_title">Description</string>
     <string name="sheet_links">Links</string>
-    <string name="sheet_safe">Safe to disable</string>
-    <string name="yes">Yes</string>
-    <string name="no_caution">No (evaluate carefully)</string>
     <string name="sheet_sideeffect">Side effects</string>
     <string name="unknown">Unknown</string>
     <string name="sheet_dev">Developer / confidence</string>
@@ -379,6 +376,15 @@
     <string name="sheet_ledger_line">On-device hits %1$d · Prunoid ledger %2$d</string>
     <string name="sheet_usage_title">Purpose &amp; impact</string>
     <string name="sheet_full_desc">Full description</string>
+    <!-- 批庚 G2（外部审查 PR11）：档案卡两项判断分开、完整说明按需展开、规则原文标注、未检出说明 -->
+    <string name="sheet_risk">Disable risk per rule</string>
+    <string name="sheet_rule_text">Rule text (original)</string>
+    <string name="sheet_undetected">Not found on this device — listed below are the rule anchors</string>
+    <string name="cd_copy_link">Copy link</string>
+    <plurals name="sheet_lib_undetected"><item quantity="one">Not found on this device · %d rule anchor</item><item quantity="other">Not found on this device · %d rule anchors</item></plurals>
+    <plurals name="lib_hit_comps"><item quantity="one">%d matched component</item><item quantity="other">%d matched components</item></plurals>
+    <plurals name="lib_apps_n"><item quantity="one">%d app</item><item quantity="other">%d apps</item></plurals>
+    <plurals name="lib_anchor_n"><item quantity="one">%d rule anchor</item><item quantity="other">%d rule anchors</item></plurals>
     <string name="sheet_data_title">Details &amp; components</string>
     <string name="sec_general">Preferences</string>
     <string name="sec_exec">Run &amp; automation</string>
@@ -456,6 +462,7 @@
     <plurals name="sel_count_comps"><item quantity="one">%1$d component</item><item quantity="other">%1$d components</item></plurals>
     <plurals name="stats_cats_more_n"><item quantity="one">Show remaining %1$d category</item><item quantity="other">Show remaining %1$d categories</item></plurals>
     <plurals name="stats_cats_more_hits"><item quantity="one">" (%1$d hit)"</item><item quantity="other">" (%1$d hits)"</item></plurals>
+    <plurals name="stats_cats_fewer_n"><item quantity="one">Hide the remaining %1$d category</item><item quantity="other">Hide the remaining %1$d categories</item></plurals>
     <plurals name="everywhere_ok_apps"><item quantity="one">%1$s: applied to %2$d of %3$d matching app</item><item quantity="other">%1$s: applied to %2$d of %3$d matching apps</item></plurals>
     <plurals name="everywhere_ok_comps"><item quantity="one">, %1$d component written</item><item quantity="other">, %1$d components written</item></plurals>
     <plurals name="everywhere_partial_comps"><item quantity="one">%1$s: partially written — %2$d component applied, %3$d failed</item><item quantity="other">%1$s: partially written — %2$d components applied, %3$d failed</item></plurals>

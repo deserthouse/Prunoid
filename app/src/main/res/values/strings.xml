@@ -141,9 +141,6 @@
     <string name="sheet_toggle">纳入禁用选择</string>
     <string name="sheet_desc_title">描述</string>
     <string name="sheet_links">相关链接</string>
-    <string name="sheet_safe">可安全禁用</string>
-    <string name="yes">是</string>
-    <string name="no_caution">否（谨慎评估）</string>
     <string name="sheet_sideeffect">副作用</string>
     <string name="unknown">未知</string>
     <string name="sheet_dev">开发者团队 / 置信度</string>
@@ -409,6 +406,15 @@
     <string name="sheet_usage_title">用途与影响</string>
     <!-- 批甲 A7：用途一句话之后、整段描述之前的小标题 -->
     <string name="sheet_full_desc">完整说明</string>
+    <!-- 批庚 G2（外部审查 PR11）：档案卡两项判断分开、完整说明按需展开、规则原文标注、未检出说明 -->
+    <string name="sheet_risk">规则标注的禁用风险</string>
+    <string name="sheet_rule_text">规则原文</string>
+    <string name="sheet_undetected">本机未检出，以下为规则锚点</string>
+    <string name="cd_copy_link">复制地址</string>
+    <plurals name="sheet_lib_undetected"><item quantity="other">本机未检出 · 规则锚点 %d 个</item></plurals>
+    <plurals name="lib_hit_comps"><item quantity="other">%d 种命中组件</item></plurals>
+    <plurals name="lib_apps_n"><item quantity="other">%d 个应用</item></plurals>
+    <plurals name="lib_anchor_n"><item quantity="other">%d 个规则锚点</item></plurals>
     <string name="sheet_data_title">资料与组件清单</string>
     <string name="sec_general">常用偏好</string>
     <string name="sec_exec">执行与自动化</string>
@@ -487,6 +493,7 @@
     <plurals name="sel_count_comps"><item quantity="other">%1$d 个组件</item></plurals>
     <plurals name="stats_cats_more_n"><item quantity="other">展开其余 %1$d 类</item></plurals>
     <plurals name="stats_cats_more_hits"><item quantity="other">（合计 %1$d 次命中）</item></plurals>
+    <plurals name="stats_cats_fewer_n"><item quantity="other">收起其余 %1$d 类</item></plurals>
     <plurals name="everywhere_ok_apps"><item quantity="other">%1$s：完成 %2$d/%3$d 个命中应用</item></plurals>
     <plurals name="everywhere_ok_comps"><item quantity="other">，共写入 %1$d 个组件</item></plurals>
     <plurals name="everywhere_partial_comps"><item quantity="other">%1$s：部分写入 %2$d 个组件、%3$d 个失败</item></plurals>

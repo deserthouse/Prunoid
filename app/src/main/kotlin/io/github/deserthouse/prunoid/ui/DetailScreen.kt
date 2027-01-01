@@ -116,6 +116,8 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
     // SDK 档案卡弹层（Blocker/LibChecker 模式）：点卡片打开
     var sheetFor by remember { mutableStateOf<SdkHit?>(null) }
     var detailTab by rememberSaveable(app.packageName) { mutableStateOf(0) }   // 0=SDK 视图 1=组件视图
+    // 批庚 G5：横屏紧凑的开关（头部、页签/工具条、底栏三处共用；竖屏一律走原布局）
+    val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
     var compTypeFilter by rememberSaveable(app.packageName) { mutableStateOf<String?>(null) }  // 组件视图类型过滤
     val appliedEntry = st.applied[app.packageName]
     // 安全分层：白名单命中（框架/核心）= 硬拦截；批X1（审查 R03）：其余系统预装包也一律硬拦
@@ -474,7 +476,8 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                                 val restoreTextPx = remember(restoreLabel, labelStyle) {
                                     textMeasurer.measure(AnnotatedString(restoreLabel), labelStyle).size.width
                                 }
-                                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                // 批庚 G5：横屏下按钮行的上下留白减半（12→4dp），列表多出两行的高度
+                                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (landscape) 4.dp else 12.dp)) {
                                     // 并排时“恢复”占一半，“应用所选”占一半再减 12dp 间隔。一枚按钮放得下 = 文字宽 +
                                     // 左右内边距 48dp（进行中再加 24dp 的进度圈）不超过它分到的那一半。
                                     // 只拿两枚的总宽去比整行宽度不够：每枚各自只有一半，2026-12-24 实测两枚的文字
@@ -636,17 +639,20 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
         // 批丙 C1：条目之间不再统一留 12dp——SDK 行要连成一张表，间距由各块自己给
         // 批丙 C2：底栏收起时列表自己避让导航栏（底栏在的时候由它避让）
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        // 批庚 G5（横屏紧凑，用户 2027-01-02 看示意图后拍板）：横屏下头部与页签各收一行、页签并入
+        // 工具条、底栏按钮行的上下留白减半——竖屏（约 914×411dp 的横屏此前头部三行加页签、工具条占去
+        // 近六成屏高，列表只剩一条缝）布局不变
         LazyColumn(
             Modifier.padding(padding).fillMaxSize(),
             state = detailListState,
             contentPadding = PaddingValues(
-                start = 16.dp, top = 16.dp, end = 16.dp,
+                start = 16.dp, top = if (landscape) 2.dp else 16.dp, end = 16.dp,
                 bottom = 16.dp + if (barShown) 0.dp else navBarBottom
             )
         ) {
             item(key = "header") {
                 // 批R1（V02）：头部卡去重压缩——应用名归顶栏（原卡内 titleMedium 与顶栏重复）
-                Box(Modifier.padding(bottom = 12.dp)) {
+                Box(Modifier.padding(bottom = if (landscape) 0.dp else 12.dp)) {
                     DetailHeaderCard(app, st, appliedEntry, pm, versionName) { sheetFor = it }
                 }
             }
@@ -654,21 +660,11 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
             // 策略与导航争夺同一级注意力；引擎降为底部提交计划区的低一级入口（见 bottomBar），
             // 机制说明随菜单按需展开（原单行折叠摘要一并移除）。
             // 分类筛选：按 category 过滤 + 批量勾选操作
+            // 横屏的 SDK 视图：页签并入下面的工具条行，这里不再单独占一行
+            if (!(landscape && detailTab == 0)) {
             item(key = "tabs") {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                    SegmentedButton(
-                        selected = detailTab == 0,
-                        onClick = { detailTab = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                    // 批己 J5：页签标签一律单行——英文 “Components view” 在 360dp·1.3 倍字体下折成两行，
-                    // 两个页签高度不齐（英文标签同时改短，见 view_components）
-                    ) { Text(stringResource(R.string.view_sdk), maxLines = 1, softWrap = false) }
-                    SegmentedButton(
-                        selected = detailTab == 1,
-                        onClick = { detailTab = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                    ) { Text(stringResource(R.string.view_components), maxLines = 1, softWrap = false) }
-                }
+                DetailTabs(detailTab, { detailTab = it }, Modifier.fillMaxWidth().padding(bottom = 12.dp))
+            }
             }
             if (detailTab == 0) {
                 item(key = "tools") {
@@ -676,10 +672,15 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                     // 360dp 首条 SDK 行被切出首屏）。零预选说明保持全文可见（验收：含义完整可读）。
                     // 批丙 C1：计数与零预选说明并成一行（原上下两行），放不下时自然折行
                     // （工具条的展开状态提升在屏级声明，见 toolsOpen）
-                    Column(Modifier.padding(bottom = 4.dp)) {
+                    Column(Modifier.padding(bottom = if (landscape) 0.dp else 4.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (landscape) {
+                            DetailTabs(detailTab, { detailTab = it }, Modifier.weight(0.32f))
+                            Spacer(Modifier.width(12.dp))
+                        }
                         Row(
                             Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .clip(MaterialTheme.shapes.small)
                                 .clickable { toolsOpen = !toolsOpen }
                                 .padding(vertical = 8.dp),
@@ -723,6 +724,7 @@ fun AppDetailScreen(app: ScannedApp, vm: AppViewModel, onBack: () -> Unit) {
                                     .graphicsLayer { rotationZ = if (toolsOpen) 180f else 0f }
                             )
                         }
+                        }  // 横屏：页签 + 工具条同一行（竖屏只有工具条，占满整行）
                         androidx.compose.animation.AnimatedVisibility(visible = toolsOpen) {
                             Column {
                                 Spacer(Modifier.height(8.dp))
@@ -1184,30 +1186,17 @@ private fun DetailHeaderCard(
             // 选择行行尾图标承担）
             // 批G：现场口径独立于 applied 记账显示（IFW+pm 两处，来源不限本应用）
             val liveN = st.liveDisabled[app.packageName]?.size ?: -1
-            if (liveN >= 0 || appliedEntry != null) {
-                Text(
-                    buildAnnotatedString {
-                        if (liveN >= 0) {
-                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.tertiary)) {
-                                append(stringResource(R.string.live_line, liveN))
-                            }
-                        }
-                        appliedEntry?.let { e ->
-                            if (liveN >= 0) append(" · ")
-                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-                                append(
-                                    pluralStringResource(R.plurals.applied_line, e.components.size, e.components.size, e.engine) +
-                                        if (e.at > 0) " · ${fmtTime(e.at)}" else ""
-                                )
-                            }
-                        }
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
-                )
+            // 批庚 G5（横屏紧凑，用户 2027-01-02 看示意图后拍板）：横屏下头部只留一行——现场/记账
+            // 这一行收进技术详情的展开区（竖屏不变）
+            val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+            if (!landscape && (liveN >= 0 || appliedEntry != null)) {
+                LiveLine(liveN, appliedEntry, Modifier.fillMaxWidth().padding(top = 2.dp))
             }
             if (techOpen) {
                 Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    if (landscape && (liveN >= 0 || appliedEntry != null)) {
+                        LiveLine(liveN, appliedEntry, Modifier.fillMaxWidth())
+                    }
                     Text(
                         pluralStringResource(
                             R.plurals.detail_component_count, app.matchedSdks.sumOf { it.matchedComponents.size },
@@ -1305,6 +1294,54 @@ private fun DetailHeaderCard(
         }
     }
 
+}
+
+/** 头部卡里的现场/记账一行（批庚 G5：抽出来，竖屏常驻在头部行下、横屏只在技术详情展开时出现） */
+@Composable
+private fun LiveLine(
+    liveN: Int,
+    appliedEntry: io.github.deserthouse.prunoid.core.engine.AppliedRulesStore.AppliedEntry?,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        buildAnnotatedString {
+            if (liveN >= 0) {
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.tertiary)) {
+                    append(stringResource(R.string.live_line, liveN))
+                }
+            }
+            appliedEntry?.let { e ->
+                if (liveN >= 0) append(" · ")
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                    append(
+                        pluralStringResource(R.plurals.applied_line, e.components.size, e.components.size, e.engine) +
+                            if (e.at > 0) " · ${fmtTime(e.at)}" else ""
+                    )
+                }
+            }
+        },
+        style = MaterialTheme.typography.labelSmall,
+        modifier = modifier
+    )
+}
+
+/** SDK / 组件两个页签（批庚 G5：抽出来，竖屏单独一行、横屏并入工具条同一行） */
+@Composable
+private fun DetailTabs(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Modifier) {
+    SingleChoiceSegmentedButtonRow(modifier) {
+        SegmentedButton(
+            selected = tab == 0,
+            onClick = { onTab(0) },
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+        // 批己 J5：页签标签一律单行——英文 “Components view” 在 360dp·1.3 倍字体下折成两行，
+        // 两个页签高度不齐（英文标签同时改短，见 view_components）
+        ) { Text(stringResource(R.string.view_sdk), maxLines = 1, softWrap = false) }
+        SegmentedButton(
+            selected = tab == 1,
+            onClick = { onTab(1) },
+            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+        ) { Text(stringResource(R.string.view_components), maxLines = 1, softWrap = false) }
+    }
 }
 
 /** 未识别组件卡（批G2b 自 AppDetailScreen 抽出）：展开滚动定位/卡内搜索/疑似筛选/
