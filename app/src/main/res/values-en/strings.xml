@@ -470,4 +470,5 @@
     <string name="everywhere_partial_tail">; failed items are not recorded as managed</string>
     <plurals name="badge_ads_n"><item quantity="one">%1$d ad</item><item quantity="other">%1$d ads</item></plurals>
     <plurals name="badge_push_n"><item quantity="one">%1$d push</item><item quantity="other">%1$d push</item></plurals>
+    <string name="a11y_dialog_pane">Dialog</string>
 </resources>

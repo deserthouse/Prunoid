@@ -260,7 +260,12 @@ fun BackupDialog(vm: AppViewModel, onMessage: (String) -> Unit, onDismiss: () ->
     // 批S3 lint：组合期读 StateFlow.value 禁用——collectAsState 订阅
     val bSt by vm.state.collectAsState()
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // 批辛（X2）：跳过 M3 面板的半高态，返回一次就关。原先收键盘后的下一次返回被“降到半高”吃掉——这个面板的
+    // 半高锚点与它本来的位置重合，看不出任何变化，改过份数之后要按三次才关得掉；打开的位置不变
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()

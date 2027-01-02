@@ -6,7 +6,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ComponentOverrideApi
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalBasicAlertDialogOverride
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.Shapes
@@ -14,6 +16,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -82,7 +85,7 @@ fun safetyColors(s: Safety, darkTheme: Boolean): SafetyColors = when (s) {
     Safety.UNKNOWN -> if (darkTheme) UnknownDark else UnknownLight
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3ComponentOverrideApi::class)
 @Composable
 fun SdkPrunerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -96,6 +99,10 @@ fun SdkPrunerTheme(
         colorScheme = colorScheme,
         shapes = AppShapes,
         motionScheme = MotionScheme.expressive(),
-        content = content
-    )
+    ) {
+        // 批辛（X1）：全应用的确认框都换成自带遮罩的全屏窗口（见 Dialogs.kt），关掉确认框后状态栏不再闪白
+        CompositionLocalProvider(LocalBasicAlertDialogOverride provides ScrimAlertDialogOverride) {
+            content()
+        }
+    }
 }

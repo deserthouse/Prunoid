@@ -501,4 +501,5 @@
     <string name="everywhere_partial_tail">；失败的组件未计入本工具账本</string>
     <plurals name="badge_ads_n"><item quantity="other">含 %1$d 广告</item></plurals>
     <plurals name="badge_push_n"><item quantity="other">%1$d 推送</item></plurals>
+    <string name="a11y_dialog_pane">对话框</string>
 </resources>

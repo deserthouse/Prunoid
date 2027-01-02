@@ -20,7 +20,7 @@ kotlin {
     }
 }
 
-val APP_VERSION_NAME = "0.37.0"
+val APP_VERSION_NAME = "0.37.1"
 
 android {
     namespace = "io.github.deserthouse.prunoid"
@@ -30,7 +30,7 @@ android {
         applicationId = "io.github.deserthouse.prunoid"
         minSdk = 31  // Android 12 minimum — full Material You generation, aligned with OptIcon
         targetSdk = 37
-        versionCode = 64
+        versionCode = 65
         versionName = APP_VERSION_NAME
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

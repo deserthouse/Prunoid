@@ -6,4 +6,9 @@
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
         <item name="android:windowBackground">@color/splash_background</item>
     </style>
+    <!-- 批辛（X1）：确认框窗口的动画（见 Dialogs.kt）——进入淡入、退出淡出 -->
+    <style name="AppDialogAnimation">
+        <item name="android:windowEnterAnimation">@anim/app_dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/app_dialog_exit</item>
+    </style>
 </resources>

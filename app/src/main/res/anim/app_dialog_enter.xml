@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 批辛（X1）：确认框窗口的进入动画——整窗（遮罩 + 面板）淡入。窗口自己画遮罩，不带系统的暗化 -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromAlpha="0.0"
+    android:toAlpha="1.0"
+    android:duration="150"
+    android:interpolator="@android:interpolator/fast_out_slow_in" />
